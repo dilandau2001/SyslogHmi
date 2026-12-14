@@ -1,0 +1,331 @@
+#nullable disable
+using System.Net;
+using System.Net.Sockets;
+using SyslogHmi.Ai;
+using SyslogHmi.Models;
+using SyslogHmi.Services;
+using SyslogHmi.ViewModels;
+using SyslogHmiTests.Ai;
+
+namespace SyslogHmiTests.ViewModels;
+
+public class SqlAnalysisViewModelTests : DatabaseTest
+{
+    private readonly FakeDialogs _dialogs = new();
+    private readonly SqlAnalysisViewModel _sql;
+
+    public SqlAnalysisViewModelTests()
+    {
+        Database.SaveMessagesBulk([Trace("one", host: "a"), Trace("two", SyslogSeverity.Error, "b")]);
+        _sql = new SqlAnalysisViewModel(Database, new ColorRuleViewModel(Database), _dialogs);
+    }
+
+    [Fact]
+    public async Task TracesAreFilteredAndOnlyTheVisibleOnesExported()
+    {
+        await _sql.ExecuteQueryAsync();
+        Assert.Equal(2, _sql.Messages.Count);
+        _sql.FilterViewModel.HostnameFilter = "b";
+        Assert.Single(_sql.FilteredMessages);
+
+        var path = TestEnvironment.NewPath(".log");
+        _dialogs.Export = (path, ExportFormat.Text);
+        _sql.ExportCommand.Execute(null);
+        await Wait.Until(() => _sql.StatusMessage.Contains("exported"), "the export ends");
+
+        Assert.Equal("<14>two", File.ReadAllText(path).Trim());
+    }
+
+    [Fact]
+    public async Task OtherResultsAreATable()
+    {
+        _sql.QueryText = "SELECT Hostname AS X, Hostname AS X, COUNT(*) FROM SyslogMessages GROUP BY Hostname";
+        await _sql.ExecuteQueryAsync();
+
+        Assert.True(_sql.IsTable);
+        Assert.Equal(2, _sql.Table.Count);
+        Assert.Equal(3, _sql.Table.Table!.Columns.Count);
+        var path = TestEnvironment.NewPath(".csv");
+        _dialogs.Export = (path, ExportFormat.Csv);
+        _sql.ExportCommand.Execute(null);
+        await Wait.Until(() => _sql.StatusMessage.Contains("exported"), "the export ends");
+        Assert.Contains("a,a,1", File.ReadAllText(path));
+
+        _sql.ClearResultsCommand.Execute(null);
+        Assert.False(_sql.IsTable);
+        Assert.False(_sql.ExportCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ErrorsAndCancellationAreShown()
+    {
+        _sql.QueryText = "DROP TABLE SyslogMessages";
+        await _sql.ExecuteQueryAsync();
+        Assert.StartsWith("Error:", _sql.StatusMessage);
+
+        _sql.QueryText = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n";
+        var running = _sql.ExecuteQueryAsync();
+        await Task.Delay(200);
+        _sql.CancelQueryCommand.Execute(null);
+        await running;
+        Assert.Equal("Query cancelled", _sql.StatusMessage);
+        Assert.False(_sql.IsExecuting);
+    }
+
+    [Fact]
+    public async Task EveryExampleRuns()
+    {
+        foreach (var (_, sql) in SqlAnalysisViewModel.ExampleQueries)
+        {
+            _sql.UseExampleCommand.Execute(sql);
+            await _sql.ExecuteQueryAsync();
+            Assert.DoesNotContain("Error", _sql.StatusMessage);
+            Assert.True(_sql.ResultCount > 0, sql);
+        }
+
+        _sql.ResetQueryCommand.Execute(null);
+        Assert.Contains("LIMIT 100", _sql.QueryText);
+    }
+}
+
+public class ChatViewModelTests : DatabaseTest
+{
+    private readonly SettingsService _settings = new(TestEnvironment.NewPath(".json"));
+
+    private ChatViewModel Chat(FakeModel model) => new(_settings, Database, () => (model, new MemoryStream()));
+
+    [Fact]
+    public async Task ShowsTheToolsAndTheAnswer()
+    {
+        Database.SaveMessagesBulk([Trace()]);
+        var chat = Chat(new FakeModel(FakeModel.Call("query_traces", """{"sql":"SELECT COUNT(*) FROM SyslogMessages"}"""), FakeModel.Say("One")));
+        string opened = null;
+        chat.OpenQueryRequested += (_, sql) => opened = sql;
+        chat.UseSuggestionCommand.Execute("how many?");
+
+        await chat.SendAsync();
+        await Wait.Until(() => chat.Entries.Count == 3, "the answer is shown");
+
+        Assert.Equal([ChatRole.User, ChatRole.Tool, ChatRole.Assistant], chat.Entries.Select(e => e.Role));
+        Assert.Equal("One", chat.Entries[2].Text);
+        chat.OpenQueryCommand.Execute(chat.Entries[1].Sql);
+        Assert.StartsWith("SELECT COUNT", opened);
+        chat.NewChatCommand.Execute(null);
+        Assert.Empty(chat.Entries);
+    }
+
+    [Fact]
+    public async Task FailureKeepsTheQuestion()
+    {
+        var chat = Chat(new FakeModel(FakeModel.Say("x")) { Failure = new ModelException("server down") });
+        chat.Question = "hello";
+        await chat.SendAsync();
+        Assert.Equal((ChatRole.Error, "server down", "hello", false), (chat.Entries[^1].Role, chat.Entries[^1].Text, chat.Question, chat.IsBusy));
+    }
+
+    [Fact]
+    public void SaysWhenTheTracesLeaveTheComputer()
+    {
+        var chat = Chat(new FakeModel(FakeModel.Say("x")));
+        Assert.DoesNotContain("sent to that server", chat.ServerInfo);
+        _settings.Current.Ai.BaseUrl = "https://ai.example.com/v1";
+        _settings.Apply();
+        Assert.Contains("sent to that server", chat.ServerInfo);
+    }
+}
+
+public class SettingsViewModelTests : DatabaseTest
+{
+    private readonly SettingsService _settings = new(TestEnvironment.NewPath(".json"));
+    private readonly FakeDialogs _dialogs = new();
+    private readonly SettingsViewModel _view;
+
+    public SettingsViewModelTests() => _view = new SettingsViewModel(_settings, Database, _dialogs);
+
+    [Fact]
+    public void SavesWhatWasWritten()
+    {
+        _view.BaseUrl = "localhost:11434";
+        _view.Model = " qwen ";
+        _view.ApiKey = "sample-key";
+        _view.MaxVisibleMessages = 5;
+        _view.SaveCommand.Execute(null);
+
+        Assert.Equal("Saved", _view.Status);
+        Assert.Equal(("http://localhost:11434/v1", "qwen", 1000), (_settings.Current.Ai.BaseUrl, _settings.Current.Ai.Model, _view.MaxVisibleMessages));
+        Assert.Equal("sample-key", SettingsService.Unprotect(_settings.Current.Ai.ProtectedApiKey));
+        Assert.Equal(("", true), (_view.ApiKey, _view.HasStoredKey));
+    }
+
+    [Fact]
+    public void StoredKeyNeverGoesToAnotherServer()
+    {
+        _view.ApiKey = "sample-key";
+        _view.SaveCommand.Execute(null);
+        _view.BaseUrl = "https://other.example.com";
+        _view.SaveCommand.Execute(null);
+        Assert.Equal("", _settings.Current.Ai.ProtectedApiKey);
+        Assert.Contains("again", _view.Status);
+    }
+
+    [Fact]
+    public void WrongAddressIsNotSaved()
+    {
+        _view.BaseUrl = "ftp://x";
+        _view.SaveCommand.Execute(null);
+        Assert.Contains("not valid", _view.Status);
+        _view.RevertCommand.Execute(null);
+        Assert.Equal("http://localhost:1234/v1", _view.BaseUrl);
+        _view.BaseUrl = "http://other.example.com";
+        Assert.Contains("without encryption", _view.ServerWarning);
+    }
+
+    [Fact]
+    public void RetentionAsksFirst()
+    {
+        _view.Storage.KeepDays = 7;
+        _view.SaveCommand.Execute(null);
+        Assert.Equal(0, _settings.Current.Storage.KeepDays);
+        _dialogs.Answer = true;
+        _view.Storage.Archive = false;
+        _view.SaveCommand.Execute(null);
+        Assert.Equal(7, _settings.Current.Storage.KeepDays);
+        Assert.Contains("DELETED", _dialogs.Questions[^1]);
+
+        // It does not ask again if nothing of this changed
+        _view.SaveCommand.Execute(null);
+        Assert.Equal((2, "Saved"), (_dialogs.Questions.Count, _view.Status));
+        _view.Storage.ArchiveFolder = "Logs";
+        _view.SaveCommand.Execute(null);
+        Assert.Contains("whole path", _view.Status);
+        _dialogs.Folder = @"C:\Logs";
+        _view.Storage.ChooseFolderCommand.Execute(null);
+        _view.SaveCommand.Execute(null);
+        Assert.Equal(@"C:\Logs", _settings.Current.Storage.ArchiveFolder);
+        _view.Storage.KeepDays = 99;
+        _view.RevertCommand.Execute(null);
+        Assert.Equal(7, _view.Storage.KeepDays);
+    }
+
+    [Fact]
+    public async Task DeletingEverythingAsksFirst()
+    {
+        Database.SaveMessagesBulk([Trace()]);
+        _view.DeleteAllCommand.Execute(null);
+        await Wait.Until(() => _dialogs.Questions.Count == 1 && _view.DeleteAllCommand.CanExecute(null), "it asks");
+        Assert.Equal(1, Database.GetTotalMessageCount());
+
+        _dialogs.Answer = true;
+        _view.DeleteAllCommand.Execute(null);
+        await Wait.Until(() => _view.Usage.StartsWith("0 traces"), "they are deleted");
+    }
+
+    [Fact]
+    public async Task TestConnectionSaysWhenNobodyAnswers()
+    {
+        using var taken = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        taken.Bind(new IPEndPoint(IPAddress.Loopback, 0)); // Bound but not listening: nobody else can answer there
+        _view.BaseUrl = $"http://127.0.0.1:{((IPEndPoint)taken.LocalEndPoint!).Port}";
+        _view.TestConnectionCommand.Execute(null);
+        await Wait.Until(() => _view.ConnectionStatus.Contains("Is it running?"), "the error is shown");
+    }
+}
+
+public class MainViewModelTests : DatabaseTest
+{
+    private readonly SettingsService _settings = new(TestEnvironment.NewPath(".json"));
+    private readonly FakeDialogs _dialogs = new();
+
+    private MainViewModel Main()
+    {
+        _settings.Current.LocalOnly = true;
+        (_settings.Current.TcpPort, _settings.Current.UdpPort) = (FreeTcpPort(), FreeUdpPort());
+        return new MainViewModel(_settings, Database, _dialogs);
+    }
+
+    private static int FreeTcpPort()
+    {
+        var tcp = new TcpListener(IPAddress.Loopback, 0);
+        tcp.Start();
+        try { return ((IPEndPoint)tcp.LocalEndpoint).Port; }
+        finally { tcp.Stop(); }
+    }
+
+    private static int FreeUdpPort()
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+    }
+
+    [Fact]
+    public async Task ReceivesShowsFiltersAndStores()
+    {
+        var main = Main();
+        main.StartListeningCommand.Execute(null);
+        Assert.True(main.IsListening, main.StatusMessage);
+        main.SendRandomSyslogCommand.Execute(null);
+        await Wait.Until(() => { main.Refresh(); return main.TotalMessagesReceived == 100; }, "the 100 traces arrive");
+        Assert.Equal(100, main.FilteredMessages.Count);
+
+        main.FilterViewModel.MessageFilter = "nothing has this text";
+        Assert.Empty(main.FilteredMessages);
+        main.StopListeningCommand.Execute(null);
+        Assert.False(main.IsListening);
+        Assert.Equal(100, Database.GetTotalMessageCount());
+
+        main.FilterViewModel.ClearFiltersCommand.Execute(null);
+        main.SearchStoredCommand.Execute(null);
+        await Wait.Until(() => main.SqlAnalysisViewModel.Messages.Count == 100, "the search ends");
+        Assert.Equal(2, main.SelectedTab);
+
+        main.ClearMessagesCommand.Execute(null);
+        Assert.Empty(main.Messages);
+        Assert.Equal(100, Database.GetTotalMessageCount());
+        Assert.True(main.Shutdown());
+    }
+
+    [Fact]
+    public async Task LoadsTheLastTracesAndRemembersTheRest()
+    {
+        Database.SaveMessagesBulk(Enumerable.Range(0, 1_500).Select(i => Trace(i.ToString())));
+        _settings.Current.MaxVisibleMessages = 1_000;
+        var main = Main();
+        await main.InitializeAsync();
+        Assert.Equal((1_000, "1499", 1_500L), (main.Messages.Count, main.Messages[0].Message, main.StoredCount));
+
+        main.Traces.Select(main.Messages[0]);
+        Assert.Equal("1499", main.Traces.Detail);
+        var path = TestEnvironment.NewPath(".csv");
+        _dialogs.Export = (path, ExportFormat.Csv);
+        main.FilterViewModel.MessageFilter = "1499";
+        main.ExportCommand.Execute(null);
+        await Wait.Until(() => main.StatusMessage.Contains("1 traces exported"), "the export ends");
+
+        main.Shutdown();
+        Assert.Equal("1499", _settings.Current.Filter.Message);
+    }
+
+    [Fact]
+    public async Task OldTracesAreRemovedWhileItRuns()
+    {
+        Database.SaveMessagesBulk([Trace("old", received: DateTime.UtcNow.AddDays(-10)), Trace("new")]);
+        _settings.Current.Storage = new StorageSettings { KeepDays = 5, ArchiveFolder = TestEnvironment.NewPath("") };
+        var main = Main();
+        main.Refresh();
+        await Wait.Until(() => main.StatusMessage.Contains("1 old traces left"), "the retention runs");
+        Assert.Single(Directory.GetFiles(_settings.Current.Storage.ArchiveFolder));
+        main.Shutdown();
+    }
+
+    [Fact]
+    public void WrongPortsAreExplained()
+    {
+        var main = Main();
+        main.SelectedTcpPort = 0;
+        main.StartListeningCommand.Execute(null);
+        Assert.Contains("between 1 and 65535", main.StatusMessage);
+        Assert.False(main.IsListening);
+        main.Shutdown();
+        Assert.NotEqual(0, _settings.Current.TcpPort);
+    }
+}

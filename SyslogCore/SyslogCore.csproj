@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Reception, storage and rules. Shared by the application and the service, so it has no user interface. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>DilanSyslogCore</AssemblyName>
+    <RootNamespace>SyslogHmi</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.8" />
+    <!-- Pinned: the version Microsoft.Data.Sqlite brings has GHSA-2m69-gcr7-jv3q -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.8" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DilanSyslogHmi" />
+    <InternalsVisibleTo Include="DilanSyslogService" />
+    <InternalsVisibleTo Include="SyslogHmiTests" />
+  </ItemGroup>
+
+</Project>

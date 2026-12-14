@@ -1,0 +1,168 @@
+<UserControl x:Class="SyslogHmi.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:SyslogHmi.ViewModels"
+             Background="{StaticResource Page}" IsVisibleChanged="OnVisibleChanged">
+    <DockPanel x:Name="Root" DataContext="{Binding SettingsViewModel}">
+        <Border DockPanel.Dock="Bottom" Padding="16,12" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Save" ToolTip="Saves all the settings of this page" Style="{StaticResource PrimaryButton}" Command="{Binding SaveCommand}"/>
+                <Button Content="Discard changes" ToolTip="Puts back the values that were saved" Style="{StaticResource Button}" Command="{Binding RevertCommand}"/>
+                <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="760" HorizontalAlignment="Left" Margin="16">
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="AI model" Style="{StaticResource Heading}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,14"
+                                   Text="The AI Chat tab uses a model loaded in another program with an OpenAI-compatible server. LM Studio: http://localhost:1234/v1. Ollama: http://localhost:11434/v1. Choose a model that supports tools (function calling) and load it with 8,000 tokens of context or more."/>
+                        <TextBlock Text="Server address" Style="{StaticResource Label}"/>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBox Text="{Binding BaseUrl, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Server address" ToolTip="Address of a server with the OpenAI API. Example: http://localhost:1234/v1"/>
+                            <Button Grid.Column="1" Content="Test connection" ToolTip="Checks the address and fills the list of models. It does not save anything" Style="{StaticResource Button}" Margin="8,0,0,0" Command="{Binding TestConnectionCommand}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding ServerWarning, Mode=OneWay}" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Visibility="{Binding ServerWarning, Mode=OneWay, Converter={StaticResource HasValue}}"/>
+                        <TextBlock Text="{Binding ConnectionStatus}" Style="{StaticResource Hint}" Margin="0,2,0,12"/>
+
+                        <TextBlock Text="Model (empty: the first one the server has)" Style="{StaticResource Label}"/>
+                        <ComboBox IsEditable="True" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}" ItemsSource="{Binding Models}" Padding="8,6" Margin="0,0,0,14" AutomationProperties.Name="Model" ToolTip="Identifier of the model, as the server shows it. Press Test connection to fill the list"/>
+
+                        <TextBlock Text="API key (local servers do not need one)" Style="{StaticResource Label}"/>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="KeyBox" Padding="8,6" PasswordChanged="KeyBox_PasswordChanged" AutomationProperties.Name="API key" ToolTip="Key of the server, if it asks for one. LM Studio and Ollama do not need it"/>
+                            <Button Grid.Column="1" Content="Forget key" ToolTip="Removes the stored key when you press Save" Style="{StaticResource Button}" Margin="8,0,0,0" Command="{Binding ClearKeyCommand}" Visibility="{Binding HasStoredKey, Converter={StaticResource BoolToVisibility}}"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,14" Text="Stored encrypted for your Windows user and only sent to this server. Leave it empty to keep the stored one."/>
+
+                        <UniformGrid Columns="3">
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="Temperature (0 to 2)" Style="{StaticResource Label}"/>
+                                <TextBox Text="{Binding Temperature, UpdateSourceTrigger=LostFocus}" ToolTip="Number from 0 to 2. Low values give steadier answers; 0.1 is good for analysis" Style="{StaticResource Input}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="Tool rounds per question" Style="{StaticResource Label}"/>
+                                <TextBox Text="{Binding MaxToolRounds, UpdateSourceTrigger=LostFocus}" ToolTip="Number from 1 to 50: how many times the model can look at the traces before it has to answer" Style="{StaticResource Input}"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Seconds to wait" Style="{StaticResource Label}"/>
+                                <TextBox Text="{Binding TimeoutSeconds, UpdateSourceTrigger=LostFocus}" ToolTip="Seconds without an answer before giving up, from 10 to 3600. Large local models need more" Style="{StaticResource Input}"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Storage" Style="{StaticResource Heading}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12" Text="Every trace is stored in the database. The Messages tab only shows the last ones; use Search all stored to reach the rest."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <TextBlock Text="{Binding Usage}" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <Button Content="Open data folder" ToolTip="Opens the folder with the database and the settings" Style="{StaticResource Button}" Command="{Binding OpenDataFolderCommand}"/>
+                        </StackPanel>
+                        <TextBlock Text="Traces shown in Messages (1,000 to 2,000,000)" Style="{StaticResource Label}"/>
+                        <TextBox Text="{Binding MaxVisibleMessages, UpdateSourceTrigger=LostFocus}" Width="350" HorizontalAlignment="Left" Margin="0,0,0,14" ToolTip="Number from 1000 to 2000000. Each 100,000 use about 40 MB of memory; all are stored anyway" Style="{StaticResource Input}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Delete imported traces..." ToolTip="Deletes the traces that came from CSV files, after asking you. The received ones stay" Style="{StaticResource DangerButton}" Command="{Binding DeleteImportedCommand}"/>
+                            <Button Content="Delete all stored traces..." ToolTip="Empties the database, after asking you. It cannot be undone" Style="{StaticResource DangerButton}" Command="{Binding DeleteAllCommand}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" DataContext="{Binding Storage}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title, Mode=OneWay}" Style="{StaticResource Heading}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12" Text="Without limits, the database grows until the disk is full. Choose how many days to keep, a size, or both: the first one reached applies."/>
+                        <StackPanel IsEnabled="{Binding IsReady}">
+                            <UniformGrid Columns="2" Margin="0,0,0,14">
+                                <StackPanel Margin="0,0,10,12">
+                                    <TextBlock Text="Days to keep (0: for ever)" Style="{StaticResource Label}"/>
+                                    <TextBox Text="{Binding KeepDays, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Days to keep" ToolTip="Whole number of days since a trace arrived. The older ones leave the database"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Text="Largest size in MB (0: no limit)" Style="{StaticResource Label}"/>
+                                    <TextBox Text="{Binding MaxSizeMb, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Largest size" ToolTip="Whole number, from 100. Example: 10000 is about 10 GB. Checked every minute: above it, the oldest traces leave until a tenth is free"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Clean" Style="{StaticResource Label}"/>
+                                    <ComboBox ItemsSource="{x:Static vm:StorageViewModel.Periods}" DisplayMemberPath="Text" SelectedValuePath="Value" SelectedValue="{Binding CleanEveryDays}" Padding="8,6" AutomationProperties.Name="Clean" ToolTip="How often the traces that are past their days leave. If the computer was off, it is done when it starts"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="At" Style="{StaticResource Label}"/>
+                                    <ComboBox ItemsSource="{x:Static vm:StorageViewModel.Hours}" DisplayMemberPath="Text" SelectedValuePath="Value" SelectedValue="{Binding CleanHour}" Padding="8,6" AutomationProperties.Name="Hour" ToolTip="Local time. Choose an hour with few traces: a day with many uses the disk for some minutes. The reception goes on meanwhile"/>
+                                </StackPanel>
+                            </UniformGrid>
+                            <CheckBox Style="{StaticResource Switch}" Content="Save the old traces to files before they leave" ToolTip="Writes a CSV file for each day, which Import CSV can read back. Without this they are deleted for good" IsChecked="{Binding Archive}" Margin="0,0,0,12"/>
+                            <StackPanel Visibility="{Binding Archive, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,14">
+                                <TextBlock Text="Folder" Style="{StaticResource Label}"/>
+                                <Grid IsEnabled="{Binding IsLocal, Mode=OneWay}" Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox Text="{Binding ArchiveFolder, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Archive folder" ToolTip="Folder for the files with the old traces. Example: D:\Logs. The one of a service is chosen when it is installed"/>
+                                    <Button Grid.Column="1" Content="Choose..." ToolTip="Chooses the folder in a window" Style="{StaticResource Button}" Margin="8,0,0,0" Command="{Binding ChooseFolderCommand}"/>
+                                </Grid>
+                                <UniformGrid Columns="3">
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="Compression" Style="{StaticResource Label}"/>
+                                        <ComboBox ItemsSource="{x:Static vm:StorageViewModel.Compressions}" DisplayMemberPath="Text" SelectedValuePath="Value" SelectedValue="{Binding Compression}" Padding="8,6" AutomationProperties.Name="Compression" ToolTip="Compressed files end in .csv.gz. 7-Zip and Import CSV open them"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="Days to keep the files (0: for ever)" Style="{StaticResource Label}"/>
+                                        <TextBox Text="{Binding KeepArchivesDays, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Days to keep the files" ToolTip="Whole number of days since the file was written. Then it is deleted for good"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="Their largest size in MB (0: no limit)" Style="{StaticResource Label}"/>
+                                        <TextBox Text="{Binding MaxArchivesMb, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Largest size of the files" ToolTip="Whole number, from 100, for all the files together. Above it, the oldest ones are deleted for good"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" Margin="0,0,0,12"/>
+                        <Button Content="Clean now" HorizontalAlignment="Left" Style="{StaticResource Button}" Command="{Binding CleanNowCommand}" ToolTip="Applies the saved limits now, without waiting for the hour. Save first if you have changed them"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Reception" Style="{StaticResource Heading}"/>
+                        <CheckBox Style="{StaticResource Switch}" Content="Start listening when the application opens" ToolTip="Receives traces from the start, without pressing Start" IsChecked="{Binding StartListeningOnLaunch}" Margin="0,0,0,10"/>
+                        <CheckBox Style="{StaticResource Switch}" Content="Accept traces only from this computer (from the next START)" ToolTip="Other devices will not be able to send traces here" IsChecked="{Binding LocalOnly}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="Syslog has no password: anyone in the network who reaches the ports can send traces. Use the Windows firewall to limit who can."/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" DataContext="{Binding Service}">
+                    <StackPanel>
+                        <TextBlock Text="Windows service" Style="{StaticResource Heading}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
+                                   Text="Optional. The service receives traces from the moment Windows starts, without this application, and shows them in a web page. It takes the ports and the reception options of this application, as they are saved now; press Update service after changing them. A new service also takes the options of Old traces; later, change them in its web page, or here connected to it."/>
+                        <TextBlock Text="{Binding StateText, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,12"/>
+                        <UniformGrid Columns="2" Margin="0,0,0,12">
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="Port of the web page" Style="{StaticResource Label}"/>
+                                <TextBox Text="{Binding Port, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Input}" AutomationProperties.Name="Web port" ToolTip="Number from 1 to 65535, not used by another program. The usual one is 8514"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Password of the web page" Style="{StaticResource Label}"/>
+                                <PasswordBox x:Name="WebPasswordBox" Padding="8,6" PasswordChanged="WebPasswordBox_PasswordChanged" AutomationProperties.Name="Web password" ToolTip="At least 10 characters. To update the service, leave it empty to keep the one it has"/>
+                            </StackPanel>
+                        </UniformGrid>
+                        <CheckBox Style="{StaticResource Switch}" Content="Other computers can open the web page" IsChecked="{Binding Remote}" ToolTip="Off: only this computer opens it. On: any computer of the network with the password, always encrypted"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,12" Visibility="{Binding Remote, Converter={StaticResource BoolToVisibility}}" Text="It uses https with a certificate made by this computer, so the browser warns the first time."/>
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="{Binding InstallText, Mode=OneWay}" Style="{StaticResource PrimaryButton}" Command="{Binding InstallCommand}" ToolTip="Installs the service, or updates it with these values and this version. Windows asks for permission"/>
+                            <Button Content="Open web page" Style="{StaticResource Button}" Command="{Binding OpenPageCommand}" ToolTip="Opens the page of the service in the browser"/>
+                            <Button Content="Uninstall..." Style="{StaticResource DangerButton}" Command="{Binding UninstallCommand}" ToolTip="Removes the service, after asking you. Its traces stay in its folder"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding Version, Mode=OneWay, StringFormat='DilanSyslogHmi {0}'}"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

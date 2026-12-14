@@ -1,468 +1,527 @@
-using SyslogHmi.Models;
-using SyslogHmi.Services;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
+using SyslogHmi.Models;
+using SyslogHmi.Services;
 
 namespace SyslogHmi.ViewModels
 {
     /// <summary>
-    /// Main view model for the Syslog HMI application.
-    /// Manages syslog message collection, filtering, color rules, and network listener coordination.
-    /// Implements MVVM pattern with optimized batch processing for high-volume message handling.
+    /// View model of the main window: reception, the list of traces, and the view models of the other tabs.
     /// </summary>
     public class MainViewModel : ViewModelBase
     {
-        /// <summary>
-        /// Network listener for TCP and UDP syslog messages.
-        /// </summary>
-        private readonly SyslogListener _syslogListener;
+        private const int SearchLimit = 100_000;
+        private const int FirstPage = 1_000;
+        private const int OlderPage = 50_000;
 
-        /// <summary>
-        /// Database service for persisting syslog messages and color rules.
-        /// </summary>
-        private readonly DatabaseService _databaseService;
+        /// <summary>Traces of a service the list starts with: more would take long to arrive.</summary>
+        private const int MaxServiceHistory = 20_000;
 
-        /// <summary>
-        /// Service for sending random syslog messages for testing purposes.
-        /// </summary>
-        private readonly SyslogMessageSender _syslogMessageSender;
+        private readonly SettingsService _settings;
+        private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(5);
+        private const int PollLimit = 5_000;
 
-        /// <summary>
-        /// Queue manager for batching incoming messages before UI update.
-        /// </summary>
-        private readonly SyslogQueueManager _queueManager;
+        private readonly DatabaseService _database;
+        private readonly CurrentStore _store;
+        private readonly IDialogService _dialogs;
+        private readonly SyslogListener _listener = new();
+        private readonly SyslogMessageSender _sender = new();
+        private readonly SyslogQueueManager _queue;
+        private readonly RetentionService _retention;
+        private readonly DispatcherTimer _timer;
+        private bool _closed;
+        private readonly CancellationTokenSource _importStop = new();
+        private bool _importing;
 
-        /// <summary>
-        /// Timer that processes UI batches at regular intervals to prevent UI freezing.
-        /// </summary>
-        private readonly DispatcherTimer _uiRefreshTimer;
+        // Traces that arrive at the service
+        private bool _polling;
+        private DateTime _nextPoll;
+        private DateTime _nextStatus;
+        private long _lastId;
+        private long _rulesVersion;
+        private Task _loadingOlder = Task.CompletedTask;
+        private int _load; // Number of the last load of the list: what was asked before it is old
 
-        /// <summary>
-        /// Maximum number of messages to keep in the UI collection before removing the oldest entries.
-        /// </summary>
-        private const int MaxUiMessages = 99999;
+        public MainViewModel(SettingsService settings, DatabaseService database, IDialogService dialogs, IServiceManager service = null)
+        {
+            _settings = settings;
+            _database = database;
+            _dialogs = dialogs;
+            _queue = new SyslogQueueManager(database);
+            _retention = new RetentionService(database);
+            _listener.MessageReceived += _queue.EnqueueMessage;
 
-        /// <summary>
-        /// Total count of messages received from all sources.
-        /// </summary>
-        private int _totalMessagesReceived;
+            SelectedTcpPort = settings.Current.TcpPort;
+            SelectedUdpPort = settings.Current.UdpPort;
+            FilterViewModel.Load(settings.Current.Filter);
 
-        /// <summary>
-        /// Optimized collection for bulk message insertion operations.
-        /// Provides efficient batch handling for high-volume message reception.
-        /// </summary>
-        public BulkObservableCollection<SyslogMessage> Messages { get; }
+            _store = new CurrentStore(database);
+            ConnectionViewModel = new ConnectionViewModel(settings, _store, dialogs) { Leaving = LeaveOwnTraces };
+            ConnectionViewModel.Changed += async (_, _) => await ShowStoreAsync();
+            ColorRuleViewModel = new ColorRuleViewModel(_store);
+            Traces = new TraceListViewModel(FilterViewModel, ColorRuleViewModel, () => settings.Current.MaxVisibleMessages, true);
+            SqlAnalysisViewModel = new SqlAnalysisViewModel(_store, ColorRuleViewModel, dialogs);
+            ChatViewModel = new ChatViewModel(settings, _store);
+            SettingsViewModel = new SettingsViewModel(settings, _store, dialogs, service, _retention);
+            SettingsViewModel.Service.Installing += (_, _) => { if (IsListening) StopListening(); };
 
-        /// <summary>
-        /// Filtered collection displaying only messages that match active filter criteria.
-        /// Updates dynamically when filter parameters change.
-        /// </summary>
-        public BulkObservableCollection<SyslogMessage> FilteredMessages { get; }
+            StartListeningCommand = new RelayCommand(_ => StartListening(), _ => !IsListening && ConnectionViewModel.IsLocal);
+            StopListeningCommand = new RelayCommand(_ => StopListening(), _ => IsListening);
+            ClearMessagesCommand = new RelayCommand(_ => ClearView());
+            SendRandomSyslogCommand = new AsyncRelayCommand(SendRandomAsync, () => IsListening);
+            ExportCommand = new AsyncRelayCommand(ExportAsync, () => FilteredMessages.Count > 0);
+            ImportCommand = new AsyncRelayCommand(ImportAsync);
+            SearchStoredCommand = new AsyncRelayCommand(SearchStoredAsync);
 
-        /// <summary>
-        /// View model managing filter criteria (severity, hostname, priority, etc.).
-        /// </summary>
-        public FilterViewModel FilterViewModel { get; }
+            ChatViewModel.OpenQueryRequested += async (_, sql) => await OpenQueryAsync(sql);
+            SettingsViewModel.StoredMessagesDeleted += (_, _) =>
+            {
+                ClearView();
+                StoredCount = 0;
+            };
+            SettingsViewModel.ImportedDeleted += async (_, _) => await LoadStoredAsync();
+            settings.Changed += (_, _) => _retention.Ask();
 
-        /// <summary>
-        /// View model managing color rules and formatting for message display.
-        /// </summary>
+            _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+            _timer.Tick += (_, _) => Refresh();
+        }
+
+        /// <summary>The list, live or paused.</summary>
+        public TraceListViewModel Traces { get; }
+
+        /// <summary>Traces loaded, newest first.</summary>
+        public TraceList Messages => Traces.All;
+
+        /// <summary>Traces that pass the filters.</summary>
+        public TraceList FilteredMessages => Traces.Visible;
+
+        /// <summary>Whose traces these are: of this application or of a service.</summary>
+        public ConnectionViewModel ConnectionViewModel { get; }
+
+        public FilterViewModel FilterViewModel { get; } = new();
         public ColorRuleViewModel ColorRuleViewModel { get; }
-
-        /// <summary>
-        /// View model managing SQL analysis queries and custom query result display.
-        /// Provides access to the SQL Analysis tab functionality.
-        /// </summary>
         public SqlAnalysisViewModel SqlAnalysisViewModel { get; }
+        public ChatViewModel ChatViewModel { get; }
+        public SettingsViewModel SettingsViewModel { get; }
 
-        /// <summary>
-        /// Gets or sets a value indicating whether the syslog listener is currently active.
-        /// </summary>
-        public bool IsListening
-        {
-            get;
-            set => SetProperty(ref field, value);
-        }
+        /// <summary>Index of the visible tab: 0 Messages, 1 Color Rules, 2 SQL Analysis, 3 AI Chat, 4 Settings.</summary>
+        public int SelectedTab { get; set => SetProperty(ref field, value); }
 
-        /// <summary>
-        /// Gets or sets the total number of syslog messages received since application start.
-        /// </summary>
-        public int TotalMessagesReceived
-        {
-            get => _totalMessagesReceived;
-            set => SetProperty(ref _totalMessagesReceived, value);
-        }
+        public bool IsListening { get; private set => SetProperty(ref field, value); }
 
-        /// <summary>
-        /// Gets or sets the current application status message displayed to the user.
-        /// </summary>
-        public string StatusMessage
-        {
-            get;
-            set => SetProperty(ref field, value);
-        } = "Ready";
+        /// <summary>Traces received since the application, or the service it shows, started.</summary>
+        public long TotalMessagesReceived { get; private set => SetProperty(ref field, value); }
 
-        /// <summary>
-        /// Gets or sets the TCP port number for listening to syslog messages.
-        /// Default value is 601.
-        /// </summary>
+        /// <summary>Traces in the database, also those that do not fit in the list.</summary>
+        public long StoredCount { get; private set => SetProperty(ref field, value); }
+
+        public string StatusMessage { get; private set => SetProperty(ref field, value); } = "Ready to start listening for syslog messages";
+
+        /// <summary>A problem that makes traces be lost or not stored; empty when all is well.</summary>
+        public string StorageWarning { get; private set => SetProperty(ref field, value); } = string.Empty;
+
         public int SelectedTcpPort
-        {
-            get;
-            set => SetProperty(ref field, value);
-        } = 601;
-
-        /// <summary>
-        /// Gets or sets the UDP port number for listening to syslog messages.
-        /// Default value is 514 (standard syslog port).
-        /// </summary>
-        public int SelectedUdpPort
-        {
-            get;
-            set => SetProperty(ref field, value);
-        } = 514;
-
-        /// <summary>
-        /// Gets or sets the currently selected syslog message in the message list.
-        /// When changed, also updates the SelectedMessageDetail property.
-        /// </summary>
-        public SyslogMessage SelectedMessage
         {
             get;
             set
             {
                 SetProperty(ref field, value);
-                OnPropertyChanged(nameof(SelectedMessageDetail));
+                if (SettingsService.IsPort(value)) _settings.Current.TcpPort = value;
             }
         }
 
-        /// <summary>
-        /// Gets the full message text of the currently selected syslog message.
-        /// Returns an empty string if no message is selected.
-        /// This property is read-only to avoid WPF binding write errors.
-        /// </summary>
-        public string SelectedMessageDetail => SelectedMessage?.Message ?? string.Empty;
+        public int SelectedUdpPort
+        {
+            get;
+            set
+            {
+                SetProperty(ref field, value);
+                if (SettingsService.IsPort(value)) _settings.Current.UdpPort = value;
+            }
+        }
 
-        /// <summary>
-        /// Command to start listening for syslog messages.
-        /// Executes only when the listener is not currently active.
-        /// </summary>
         public ICommand StartListeningCommand { get; }
-
-        /// <summary>
-        /// Command to stop listening for syslog messages.
-        /// Executes only when the listener is currently active.
-        /// </summary>
         public ICommand StopListeningCommand { get; }
 
-        /// <summary>
-        /// Command to clear all messages from the message collection and database.
-        /// </summary>
+        /// <summary>Empties the list. The stored traces stay.</summary>
         public ICommand ClearMessagesCommand { get; }
 
-        /// <summary>
-        /// Command to exit the application gracefully, stopping services and saving state.
-        /// </summary>
-        public ICommand ExitCommand { get; }
-
-        /// <summary>
-        /// Command to send a random syslog message for testing purposes.
-        /// Sends 100 messages in rapid succession.
-        /// </summary>
         public ICommand SendRandomSyslogCommand { get; }
 
-        /// <summary>
-        /// Initializes a new instance of the MainViewModel class.
-        /// Sets up collections, services, commands, and loads initial message history from the database.
-        /// In design mode, skips all initialization for preview support.
-        /// </summary>
-        public MainViewModel()
+        /// <summary>Exports the visible traces.</summary>
+        public ICommand ExportCommand { get; }
+
+        /// <summary>Stores the traces of a CSV file captured somewhere else.</summary>
+        public ICommand ImportCommand { get; }
+
+        /// <summary>Applies the filters to everything stored, in the SQL Analysis tab.</summary>
+        public ICommand SearchStoredCommand { get; }
+
+        /// <summary>Loads the last traces and, if the settings say so, starts listening.</summary>
+        public async Task InitializeAsync()
         {
-            // Check if running in design mode (Visual Studio designer or Blend)
-            if (DesignerProperties.GetIsInDesignMode(new System.Windows.DependencyObject()))
+            _timer.Start();
+            ConnectionViewModel.Resume();
+            if (ConnectionViewModel.IsRemote) return;
+            await LoadStoredAsync();
+            if (_settings.Current.StartListeningOnLaunch && ConnectionViewModel.IsLocal) StartListening();
+            await _loadingOlder;
+        }
+
+        /// <summary>Stops listening before going to a service. False if the user prefers to stay.</summary>
+        private bool LeaveOwnTraces()
+        {
+            if (_importing)
             {
-                // Optional: Load mock data for better preview in designer
+                StatusMessage = "Wait until the import ends";
+                return false;
+            }
+
+            if (!IsListening) return true;
+            if (!_dialogs.Confirm("Connect to a service", "This application is receiving traces. It will stop receiving while it shows those of the service.\n\nContinue?")) return false;
+            StopListening();
+            return true;
+        }
+
+        /// <summary>Changes everything on screen to the store in use.</summary>
+        private async Task ShowStoreAsync()
+        {
+            _load++;
+            (_lastId, _rulesVersion, _nextPoll, _nextStatus) = (0, -1, DateTime.MinValue, DateTime.MinValue);
+            _queue.ClearUiQueue();
+            Traces.Clear();
+            SqlAnalysisViewModel.Reset();
+            ChatViewModel.Reset();
+            ColorRuleViewModel.Clear();
+            (TotalMessagesReceived, StoredCount, StorageWarning) = (0, 0, string.Empty);
+            if (ConnectionViewModel.IsRemote)
+            {
+                StatusMessage = $"Connecting to {_store.Place}...";
+                _nextPoll = DateTime.MaxValue; // Not until the list is loaded
+                _nextPoll = await LoadServiceAsync() ? DateTime.MinValue : DateTime.UtcNow + StatusInterval;
                 return;
             }
 
-            // Step 1: Initialize all in-memory collections (clean slate)
-            Messages = [];
-            FilteredMessages = [];
-            FilterViewModel = new FilterViewModel();
-
-            // Configure default sorting by timestamp in descending order
-            CollectionViewSource.GetDefaultView(Messages).SortDescriptions.Add(new SortDescription("Timestamp", ListSortDirection.Descending));
-            CollectionViewSource.GetDefaultView(FilteredMessages).SortDescriptions.Add(new SortDescription("Timestamp", ListSortDirection.Descending));
-
-            // Step 2: Initialize data services
-            _databaseService = new DatabaseService();
-            _syslogMessageSender = new SyslogMessageSender();
-
-            // Step 3: Load color rules (now that services are ready)
-            ColorRuleViewModel = new ColorRuleViewModel(_databaseService);
-
-            // Initialize SQL Analysis view model
-            SqlAnalysisViewModel = new SqlAnalysisViewModel();
-
-            // Step 4: Configure network listener and commands
-            _syslogListener = new SyslogListener();
-            _queueManager = new SyslogQueueManager(_databaseService);
-            _syslogListener.MessageReceived += _queueManager.EnqueueMessage;
-
-            // Initialize relay commands with enable/disable predicates
-            StartListeningCommand = new RelayCommand(_ => StartListening(), _ => !IsListening);
-            StopListeningCommand = new RelayCommand(_ => StopListening(), _ => IsListening);
-            ClearMessagesCommand = new RelayCommand(_ => ClearMessages());
-            ExitCommand = new RelayCommand(_ => Exit());
-            SendRandomSyslogCommand = new RelayCommand(_ => SendRandomSyslogMessage());
-
-            // Step 5: Configure UI refresh timer
-            _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(250)
-            };
-            _uiRefreshTimer.Tick += OnUiRefreshTimerTick;
-
-            // Subscribe to filter and color rule changes
-            FilterViewModel.FiltersChanged += (_, _) => System.Windows.Application.Current.Dispatcher.Invoke(RefreshFilteredMessages);
-            ColorRuleViewModel.RuleChanged += (_, _) => System.Windows.Application.Current.Dispatcher.Invoke(() =>
-            {
-                foreach (var syslogMessage in Messages)
-                {
-                    ApplyColorRule(syslogMessage);
-                }
-            });
-
-            // Step 6: Load historical messages at the end
-            // Use "Loaded" priority to ensure XAML bindings and converters are ready
-            System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(LoadInitialHistory), DispatcherPriority.Loaded);
-
-            StatusMessage = "Ready to start listening for syslog messages";
+            StatusMessage = "Traces of this computer. Press Start to receive";
+            ColorRuleViewModel.Load(_database.GetAllColorRules());
+            await LoadStoredAsync();
+            await SettingsViewModel.RefreshUsageAsync();
         }
 
-        /// <summary>
-        /// Loads the initial message history from the database.
-        /// Applies color rules to all historical messages before displaying them.
-        /// Called asynchronously after the UI is fully loaded.
-        /// </summary>
-        private void LoadInitialHistory()
+        /// <summary>Loads the rules and the last traces of the service. False if it has to be tried again.</summary>
+        private async Task<bool> LoadServiceAsync()
+        {
+            var client = ConnectionViewModel.Client;
+            try
+            {
+                var (status, rules) = await Task.Run(() => (client.GetStatus(), client.GetAllColorRules()));
+                if (client != ConnectionViewModel.Client) return true;
+                ColorRuleViewModel.Load(rules);
+                ShowStatus(status);
+                if (!await LoadStoredAsync()) return false;
+                await SettingsViewModel.RefreshUsageAsync();
+                return true;
+            }
+            catch (InvalidOperationException ex)
+            {
+                if (client == ConnectionViewModel.Client) ShowProblem(ex);
+                return false;
+            }
+        }
+
+        private void ShowStatus(ServiceStatus status)
+        {
+            TotalMessagesReceived = status.Received;
+            StoredCount = status.Stored;
+            _rulesVersion = status.Rules;
+            _nextStatus = DateTime.UtcNow + StatusInterval;
+            StorageWarning = string.IsNullOrEmpty(status.Problem) ? string.Empty : $"The service has a problem: {status.Problem}";
+            if (StatusMessage.StartsWith("Connecting", StringComparison.Ordinal))
+                StatusMessage = $"Connected to {_store.Place}, " + (status.Listening ? $"which receives on TCP:{status.Tcp} and UDP:{status.Udp}" : "which is not receiving");
+        }
+
+        private void ShowProblem(Exception ex)
+        {
+            StatusMessage = $"Connecting to {_store.Place}..."; // Until it answers
+            if (ex is ServiceException { Problem: ServiceProblem.Password or ServiceProblem.Certificate })
+            {
+                StorageWarning = ex.Message;
+                if (ConnectionViewModel.Status == ex.Message) return;
+                ConnectionViewModel.Status = ex.Message;
+                ConnectionViewModel.IsOpen = true; // Only the user can solve it
+                return;
+            }
+
+            StorageWarning = $"No connection, trying again: {ex.Message}";
+        }
+
+        /// <summary>Asks the service for what has arrived since the last time.</summary>
+        private async Task PollAsync()
+        {
+            if (_polling || DateTime.UtcNow < _nextPoll) return;
+            _polling = true;
+            var (client, load, after, version) = (ConnectionViewModel.Client, _load, _lastId, _rulesVersion);
+            var wait = PollInterval;
+            try
+            {
+                if (version < 0) // The first load failed
+                {
+                    if (!await LoadServiceAsync()) wait = StatusInterval;
+                    return;
+                }
+
+                var askStatus = StorageWarning.Length > 0 || DateTime.UtcNow >= _nextStatus;
+                var (batch, status, rules) = await Task.Run(() =>
+                {
+                    var arrived = client.GetMessagesAfter(after, PollLimit);
+                    var state = askStatus ? client.GetStatus() : null;
+                    return (arrived, state, state != null && state.Rules != version ? client.GetAllColorRules() : null);
+                });
+                if (client != ConnectionViewModel.Client || load != _load || _closed) return;
+                if (rules != null) ColorRuleViewModel.Load(rules);
+                if (batch.Count > 0)
+                {
+                    _lastId = batch[0].Id;
+                    TotalMessagesReceived += batch.Count;
+                    StoredCount += batch.Count;
+                    Traces.Add(batch);
+                }
+
+                if (status != null) ShowStatus(status);
+                if (batch.Count == PollLimit) wait = TimeSpan.Zero;
+            }
+            catch (InvalidOperationException ex)
+            {
+                wait = StatusInterval;
+                if (client == ConnectionViewModel.Client && !_closed) ShowProblem(ex);
+            }
+            finally
+            {
+                _polling = false;
+                if (client == ConnectionViewModel.Client) _nextPoll = DateTime.UtcNow + wait;
+            }
+        }
+
+        /// <summary>Goes on loading, in blocks, while the first traces are already on screen.</summary>
+        private async Task LoadOlderAsync(ITraceStore store, long id, int max, int load)
         {
             try
             {
-                // Retrieve the last N messages from the database
-                var history = _databaseService.GetLastMessages(MaxUiMessages);
+                Task<List<SyslogMessage>> Read(long before, int count) => Task.Run(() => store.GetMessagesBefore(before, count));
 
-                // Apply color formatting rules to all historical messages
-                foreach (var msg in history)
+                var left = max - FirstPage;
+                for (var next = Read(id, Math.Min(OlderPage, left)); next != null;)
                 {
-                    ApplyColorRule(msg);
+                    var page = await next;
+                    if (load != _load || _closed) return;
+                    left -= page.Count;
+                    // The next block is read while the window takes this one
+                    next = page.Count == OlderPage && left > 0 ? Read(page[^1].Id, Math.Min(OlderPage, left)) : null;
+                    Traces.AddOlder(page, next == null);
                 }
-
-                // Insert all historical messages at once without freezing the UI
-                Messages.PrependRange(history);
-                RefreshFilteredMessages();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Error loading initial history: {ex.Message}");
+                if (load == _load && !_closed) StatusMessage = $"Could not load the older traces: {ex.Message}";
             }
         }
 
-        /// <summary>
-        /// Starts listening for syslog messages on the specified TCP and UDP ports.
-        /// Activates the message queue manager and starts the UI refresh timer.
-        /// Updates status message to reflect active listening state.
-        /// </summary>
+        /// <summary>Fills the list with the last stored traces: the first ones at once and the rest little by little.</summary>
+        private async Task<bool> LoadStoredAsync()
+        {
+            var load = ++_load;
+            try
+            {
+                var store = _store.Store;
+                var (history, stored) = await Task.Run(() => (store.GetLastMessages(FirstPage), store.GetTotalMessageCount()));
+                if (load != _load) return true; // Another load is on its way
+                load = ++_load;
+                _lastId = history.Count > 0 ? history[0].Id : 0;
+                Traces.ReplaceAll(history);
+                StoredCount = stored;
+                var max = ConnectionViewModel.IsRemote ? Math.Min(MaxServiceHistory, _settings.Current.MaxVisibleMessages) : _settings.Current.MaxVisibleMessages;
+                if (history.Count == FirstPage) _loadingOlder = LoadOlderAsync(store, history[^1].Id, max, load);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (load == _load) StatusMessage = $"Could not load the stored traces: {ex.Message}";
+                if (load == _load) _rulesVersion = -1; // With a service, everything is loaded again
+                return false;
+            }
+        }
+
         private void StartListening()
         {
+            if (!SettingsService.IsPort(SelectedTcpPort) || !SettingsService.IsPort(SelectedUdpPort))
+            {
+                StatusMessage = "The ports must be between 1 and 65535";
+                return;
+            }
+
             try
             {
-                _queueManager.Start();
-                _syslogListener.Start(SelectedTcpPort, SelectedUdpPort);
+                _listener.Start(SelectedTcpPort, SelectedUdpPort, _settings.Current.LocalOnly);
+                _queue.Start();
                 IsListening = true;
-                StatusMessage = $"Listening on TCP:{SelectedTcpPort} and UDP:{SelectedUdpPort}";
-                _uiRefreshTimer.Start();
+                StatusMessage = $"Listening on TCP:{SelectedTcpPort} and UDP:{SelectedUdpPort}" + (_settings.Current.LocalOnly ? " (this computer only)" : "");
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
-                StatusMessage = $"Error: {ex.Message}";
+                SettingsViewModel.Service.Refresh();
+                StatusMessage = SettingsViewModel.Service.State == ServiceState.Running
+                    ? "The DilanSyslogHmi service is already receiving. To see its traces, press This computer, above, and connect to it"
+                    : ex.Message;
             }
         }
 
-        /// <summary>
-        /// Stops listening for syslog messages.
-        /// Halts the network listener and queue manager, stops the UI refresh timer.
-        /// Updates status message to reflect inactive state.
-        /// </summary>
         private void StopListening()
         {
-            _syslogListener.Stop();
-            _queueManager.Stop();
+            _listener.Stop();
+            var saved = _queue.Stop();
             IsListening = false;
-            _uiRefreshTimer.Stop();
-            StatusMessage = "Stopped listening";
+            Refresh();
+            StatusMessage = saved ? "Stopped listening" : "Stopped listening, but some traces could not be saved";
         }
 
-        /// <summary>
-        /// Processes batched messages from the queue and updates the UI collections.
-        /// Applies color rules, filters messages, and manages memory by removing old entries.
-        /// Called by the dispatcher timer at regular intervals to prevent UI freezing.
-        /// Batch processing prevents excessive property change notifications.
-        /// </summary>
-        private void OnUiRefreshTimerTick(object sender, EventArgs e)
+        /// <summary>Moves what has arrived to the list. Called by the timer.</summary>
+        internal void Refresh()
         {
-            // Extract the current batch of messages from the queue
-            var uiBatch = _queueManager.DequeueUiBatch();
-            if (uiBatch.Count == 0) return;
-
-            var filteredBatch = new List<SyslogMessage>();
-
-            // Process colors and filtering in memory before touching WPF collections
-            foreach (var message in uiBatch)
+            Traces.Settle();
+            _ = CleanAsync();
+            if (ConnectionViewModel.IsRemote)
             {
-                ApplyColorRule(message);
-                _totalMessagesReceived++; // Increment total message counter
-
-                // Check if message matches active filter criteria
-                if (FilterViewModel.MatchesFilters(message))
-                {
-                    filteredBatch.Add(message);
-                }
+                _ = PollAsync();
+                return;
             }
 
-            // Insert the complete batch while suppressing intermediate events
-            // Critical optimization: prevents UI freezing and collection change notifications
-            Messages.PrependRange(uiBatch);
-
-            // Insert filtered messages if any match the criteria
-            if (filteredBatch.Count > 0)
+            var batch = _queue.DequeueUiBatch();
+            if (batch.Count > 0)
             {
-                FilteredMessages.PrependRange(filteredBatch);
+                TotalMessagesReceived += batch.Count;
+                StoredCount += batch.Count;
+                Traces.Add(batch);
             }
 
-            // Safely manage memory by removing oldest messages if collection exceeds limit
-            if (Messages.Count > MaxUiMessages)
-            {
-                var excess = Messages.Count - MaxUiMessages;
-                Messages.RemoveFromEnd(excess);
-            }
-
-            if (FilteredMessages.Count > MaxUiMessages)
-            {
-                var excess = FilteredMessages.Count - MaxUiMessages;
-                FilteredMessages.RemoveFromEnd(excess);
-            }
-
-            // Notify UI of total message count change once per timer tick
-            OnPropertyChanged(nameof(TotalMessagesReceived));
+            StorageWarning = _queue.DroppedCount > 0 ? $"{_queue.DroppedCount} traces lost: the disk cannot keep up or is failing"
+                : _queue.LastError is { } error ? $"The traces are not being saved, trying again: {error}"
+                : _retention.Problem;
         }
 
-        /// <summary>
-        /// Refreshes the filtered message collection based on current filter criteria.
-        /// Clears the existing filtered collection and repopulates with matching messages.
-        /// Called when filter parameters change or when forced refresh is needed.
-        /// </summary>
-        private void RefreshFilteredMessages()
+        /// <summary>Takes out the old traces of this application, if it is time to. It runs apart.</summary>
+        private async Task CleanAsync()
         {
-            FilteredMessages.Clear();
-            var filtered = Messages.Where(m => FilterViewModel.MatchesFilters(m)).ToList();
-
-            // Use range-based insertion for efficient bulk operation
-            FilteredMessages.PrependRange(filtered);
+            if (await _retention.RunIfDueAsync(_settings.Current.Storage) is not { Removed: > 0 } report || _closed || ConnectionViewModel.IsRemote) return;
+            StoredCount -= report.Removed;
+            StatusMessage = $"{report.Removed:N0} old traces left the database" +
+                (report.Archives > 0 ? $" and were saved to {RetentionService.ArchiveFolder(_settings.Current.Storage)}" : "");
         }
 
-        /// <summary>
-        /// Applies the appropriate color rule to a syslog message based on its properties.
-        /// Sets background color, foreground color, font weight, and font style.
-        /// If no rule matches, applies default formatting (transparent background, black text, normal weight/style).
-        /// </summary>
-        /// <param name="message">The syslog message to format.</param>
-        private void ApplyColorRule(SyslogMessage message)
+        private void ClearView()
         {
+            _load++; // The older ones that were loading are not wanted any more
+            _queue.ClearUiQueue();
+            Traces.Clear();
+            StatusMessage = "List cleared. The stored traces are still in the database";
+        }
+
+        private async Task SendRandomAsync()
+        {
+            var port = SelectedUdpPort;
             try
             {
-                // Find the first applicable color rule for this message
-                var rule = ColorRuleViewModel?.GetApplicableRule(message);
-                if (rule != null)
+                await Task.Run(() =>
                 {
-                    message.BackgroundColor = rule.Format.BackgroundColor ?? "Transparent";
-                    message.ForegroundColor = rule.Format.ForegroundColor ?? "Black";
-                    message.FontWeight = rule.Format.IsBold ? System.Windows.FontWeights.Bold : System.Windows.FontWeights.Normal;
-                    message.FontStyle = rule.Format.IsItalic ? System.Windows.FontStyles.Italic : System.Windows.FontStyles.Normal;
-                }
-                else
-                {
-                    // Apply default formatting when no rule matches
-                    message.BackgroundColor = "Transparent";
-                    message.ForegroundColor = "Black";
-                    message.FontWeight = System.Windows.FontWeights.Normal;
-                    message.FontStyle = System.Windows.FontStyles.Normal;
-                }
+                    for (var i = 0; i < 100; i++) _sender.SendRandomSyslogMessage("127.0.0.1", port);
+                });
+                StatusMessage = "100 random syslog messages sent";
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Error applying color rule: {ex.Message}");
+                StatusMessage = $"Could not send the test traces: {ex.Message}";
             }
         }
 
-        /// <summary>
-        /// Clears all messages from the message collections and deletes them from the database.
-        /// Resets the total message counter and clears any pending queue items.
-        /// Updates status message to confirm operation completion.
-        /// </summary>
-        private void ClearMessages()
+        private async Task ExportAsync()
         {
-            _queueManager.ClearPendingQueues();
-            Messages.Clear();
-            FilteredMessages.Clear();
-            TotalMessagesReceived = 0;
-            _databaseService.DeleteAllMessages();
-            StatusMessage = "Messages cleared";
-        }
-
-        /// <summary>
-        /// Sends 100 random syslog messages to the specified UDP port for testing purposes.
-        /// Runs asynchronously to prevent UI blocking.
-        /// Updates status message with success or error information.
-        /// </summary>
-        private void SendRandomSyslogMessage()
-        {
-            Task.Run(() =>
+            if (_dialogs.AskExportFile(ExportService.MessageFilter) is not var (path, format)) return;
+            var messages = FilteredMessages.ToList();
+            try
             {
-                var count = 100;
-                while (count > 0)
-                {
-                    try
-                    {
-                        _syslogMessageSender.SendRandomSyslogMessage("localhost", SelectedUdpPort);
-                        StatusMessage = "Random syslog message sent";
-                    }
-                    catch (Exception ex)
-                    {
-                        StatusMessage = $"Error sending message: {ex.Message}";
-                    }
-
-                    count--;
-                }
-            });
+                await Task.Run(() => ExportService.Export(messages, path, format));
+                StatusMessage = $"{messages.Count} traces exported to {path}";
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Could not export: {ex.Message}";
+            }
         }
 
-        /// <summary>
-        /// Gracefully shuts down the application.
-        /// Stops the network listener, disposes database resources, and exits.
-        /// </summary>
-        private void Exit()
+        private async Task ImportAsync()
         {
-            StopListening();
-            _databaseService?.Dispose();
-            System.Windows.Application.Current.Shutdown();
+            if (_dialogs.AskImportFile() is not { } path) return;
+            var source = Path.GetFileName(path);
+            var store = _store.Store;
+            _importing = true;
+            try
+            {
+                if (await Task.Run(() => store.HasImport(source)) &&
+                    !_dialogs.Confirm("Import traces", $"{source} was already imported. Its traces will be there twice.\n\nImport it again?")) return;
+
+                StatusMessage = $"Importing {source}...";
+                var result = await Task.Run(() => store.Import(path, source, _importStop.Token));
+                if (_closed || store != _store.Store) return;
+                await LoadStoredAsync();
+                StatusMessage = $"{result}, from {source}";
+            }
+            catch (OperationCanceledException) { } // The application is closing
+            catch (Exception ex)
+            {
+                StatusMessage = $"Nothing was imported: {ex.Message}";
+            }
+            finally
+            {
+                _importing = false;
+            }
+        }
+
+        private Task SearchStoredAsync() => OpenQueryAsync(FilterViewModel.ToSql(SearchLimit));
+
+        private Task OpenQueryAsync(string sql)
+        {
+            SqlAnalysisViewModel.QueryText = sql;
+            SelectedTab = 2;
+            return SqlAnalysisViewModel.ExecuteQueryAsync();
+        }
+
+        /// <summary>Saves the settings and what is waiting, and closes everything. Returns false if some trace was not saved.</summary>
+        public bool Shutdown()
+        {
+            if (_closed) return true;
+            _closed = true;
+            _timer.Stop();
+            ChatViewModel.Cancel();
+            _importStop.Cancel();
+            _listener.Stop();
+            var saved = _queue.Stop();
+            _retention.Stop();
+
+            var current = _settings.Current;
+            current.Filter = FilterViewModel.Save();
+            try { _settings.Save(); }
+            catch (Exception ex) { Debug.WriteLine($"Settings not saved: {ex.Message}"); }
+
+            ConnectionViewModel.Client?.Dispose();
+            _database.Dispose();
+            return saved;
         }
     }
 }

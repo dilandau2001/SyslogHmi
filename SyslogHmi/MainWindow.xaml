@@ -1,113 +1,90 @@
 <Window x:Class="SyslogHmi.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="clr-namespace:SyslogHmi.Views"
-        xmlns:converters="clr-namespace:SyslogHmi.Converters"
-        xmlns:viewmodels="clr-namespace:SyslogHmi.ViewModels"
-        mc:Ignorable="d"
-        d:DataContext="{d:DesignInstance Type=viewmodels:MainViewModel, IsDesignTimeCreatable=False}"
-        Title="SyslogHmi - Syslog Viewer" Height="600" Width="1200"
-        Background="#F0F0F0">
-    <Window.Resources>
-        <converters:FriendlyColorNameToBrushConverter x:Key="ColorNameToBrushConverter"/>
-    </Window.Resources>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <!-- Top Toolbar -->
-        <Border Grid.Row="0" Background="#2D3436" Padding="15,10">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Title -->
-                <TextBlock Text="SyslogHmi" FontSize="18" Foreground="White" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,30,0"/>
-
-                <!-- TCP Port -->
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center">
-                    <TextBlock Text="TCP Port:" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox Width="70" Padding="5" VerticalAlignment="Center" 
-                             Text="{Binding SelectedTcpPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+        Title="DilanSyslogHmi" Height="760" Width="1360" MinWidth="980" MinHeight="500" Icon="SyslogIcon.ico"
+        Background="{StaticResource Page}">
+    <Window.InputBindings><KeyBinding Key="F8" Command="{Binding Traces.ToggleLiveCommand}"/></Window.InputBindings>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="#22303C" Padding="16,10">
+            <DockPanel>
+                <TextBlock Text="DilanSyslogHmi" FontSize="18" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,28,0"/>
+                <Button DockPanel.Dock="Right" Content="Exit" ToolTip="Saves what is waiting and closes the application" Style="{StaticResource Button}" Margin="0" Click="Exit_Click"/>
+                <ToggleButton x:Name="SourceButton" DockPanel.Dock="Right" Margin="0,0,12,0" Padding="12,6" Background="Transparent" Foreground="White" BorderBrush="#5B6773" VerticalAlignment="Center" Cursor="Hand"
+                              IsChecked="{Binding ConnectionViewModel.IsOpen}" ToolTip="Whose traces this window shows: those this application receives, or those of a DilanSyslogHmi service, here or in another computer">
+                    <ToggleButton.Style>
+                        <!-- With the panel open, a press outside closes it: the button must not open it again -->
+                        <Style TargetType="ToggleButton">
+                            <Style.Triggers><DataTrigger Binding="{Binding ConnectionViewModel.IsOpen}" Value="True"><Setter Property="IsHitTestVisible" Value="False"/></DataTrigger></Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                    <ToggleButton.Template>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="White"/></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="White"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </ToggleButton.Template>
+                    <TextBlock Foreground="White" MaxWidth="260" TextTrimming="CharacterEllipsis"><Run Text="{Binding ConnectionViewModel.Title, Mode=OneWay}"/><Run Text="  &#x25BE;"/></TextBlock>
+                </ToggleButton>
+                <Popup x:Name="SourcePanel" DockPanel.Dock="Right" PlacementTarget="{Binding ElementName=SourceButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True"
+                       IsOpen="{Binding ConnectionViewModel.IsOpen}" DataContext="{Binding}">
+                    <Border Style="{StaticResource Card}" Width="380" Margin="0" DataContext="{Binding ConnectionViewModel}">
+                        <StackPanel>
+                            <TextBlock Text="Traces of a service" Style="{StaticResource Heading}"/>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12" Text="The window works with the traces and the rules of the service instead of its own. The service has to be installed, here or in another computer."/>
+                            <TextBlock Text="Address" Style="{StaticResource Label}"/>
+                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Margin="0,0,0,10" AutomationProperties.Name="Service address" ToolTip="Address of the web page of the service. Example: https://server:8514"/>
+                            <TextBlock Text="Password" Style="{StaticResource Label}"/>
+                            <PasswordBox x:Name="ServicePasswordBox" Padding="8,6" Margin="0,0,0,10" PasswordChanged="ServicePasswordBox_PasswordChanged" AutomationProperties.Name="Service password" ToolTip="The password of the web page of the service. Leave it empty to use the remembered one"/>
+                            <CheckBox Style="{StaticResource Switch}" Content="Remember the password" IsChecked="{Binding Remember}" Margin="0,0,0,12" ToolTip="Keeps it encrypted for your Windows user, to connect when the application opens"/>
+                            <TextBlock Text="{Binding Status}" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="{Binding Status, Converter={StaticResource HasValue}}"/>
+                            <WrapPanel>
+                                <Button Content="Connect" IsDefault="True" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectCommand}" ToolTip="Shows the traces of this service"/>
+                                <Button Content="Back to this computer" Style="{StaticResource Button}" Command="{Binding DisconnectCommand}" Visibility="{Binding IsRemote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" ToolTip="Shows again the traces this application receives"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+                <StackPanel Orientation="Horizontal">
+                    <StackPanel.Resources>
+                        <Style TargetType="TextBlock"><Setter Property="Foreground" Value="White"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+                    </StackPanel.Resources>
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ConnectionViewModel.IsLocal, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="TCP"/>
+                    <TextBox Width="64" Style="{StaticResource Input}" Margin="0,0,14,0" Text="{Binding SelectedTcpPort, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="TCP port" ToolTip="TCP port to listen on, from 1 to 65535. The usual one is 601. A change is used at the next Start"/>
+                    <TextBlock Text="UDP"/>
+                    <TextBox Width="64" Style="{StaticResource Input}" Margin="0,0,14,0" Text="{Binding SelectedUdpPort, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="UDP port" ToolTip="UDP port to listen on, from 1 to 65535. The usual one is 514. A change is used at the next Start"/>
+                    <Button Style="{StaticResource PrimaryButton}" Command="{Binding StartListeningCommand}" ToolTip="Starts receiving traces on these ports">Start</Button>
+                    <Button Style="{StaticResource Button}" Command="{Binding StopListeningCommand}" ToolTip="Stops receiving and saves the traces that are waiting">Stop</Button>
+                    </StackPanel>
+                    <Button Style="{StaticResource Button}" Command="{Binding ClearMessagesCommand}" ToolTip="Empties the list. The stored traces are not deleted: you can still find them with Search all stored">Clear list</Button>
+                    <Button Style="{StaticResource Button}" Command="{Binding SendRandomSyslogCommand}" Visibility="{Binding ConnectionViewModel.IsLocal, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" ToolTip="Sends 100 made-up traces to this application, to try it. They are stored like the others. Press Start first">Send test traces</Button>
                 </StackPanel>
-
-                <!-- UDP Port -->
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center">
-                    <TextBlock Text="UDP Port:" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox Width="70" Padding="5" VerticalAlignment="Center" 
-                             Text="{Binding SelectedUdpPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                </StackPanel>
-
-                <!-- Start Button -->
-                <Button Content="START" Background="#27AE60" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding StartListeningCommand}"/>
-
-                <!-- Stop Button -->
-                <Button Content="STOP" Background="#E74C3C" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding StopListeningCommand}"/>
-
-                <!-- Clear Button -->
-                <Button Content="CLEAR" Background="#3498DB" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding ClearMessagesCommand}"/>
-
-                <!-- Send Random Syslog Button -->
-                <Button Content="SEND RANDOM" Background="#E67E22" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding SendRandomSyslogCommand}"/>
-
-                <!-- Exit Button -->
-                <Button Content="EXIT" Background="#95A5A6" Foreground="White" 
-                        Padding="15,8" FontWeight="Bold"
-                        Command="{Binding ExitCommand}"/>
-
-                <!-- Status -->
-                <TextBlock Text="{Binding StatusMessage}" Foreground="White" 
-                          VerticalAlignment="Center" Margin="30,0,0,0" FontSize="11"/>
-
-                <!-- Message Count -->
-                <TextBlock Foreground="White" VerticalAlignment="Center" Margin="30,0,0,0">
-                    <Run Text="Total: "/>
-                    <Run Text="{Binding TotalMessagesReceived}"/>
-                </TextBlock>
-            </StackPanel>
+            </DockPanel>
         </Border>
 
-        <!-- Main Content -->
-        <Grid Grid.Row="1">
-            <TabControl>
-                <!-- Messages Tab -->
-                <TabItem Header="Messages" Background="White">
-                    <views:MessagesView/>
-                </TabItem>
-
-                <!-- Color Rules Tab -->
-                <TabItem Header="Color Rules" Background="White">
-                    <views:ColorRulesView/>
-                </TabItem>
-
-                <!-- SQL Analysis Tab -->
-                <TabItem Header="SQL Analysis" Background="White">
-                    <views:SqlAnalysisView/>
-                </TabItem>
-            </TabControl>
-        </Grid>
-
-        <!-- Status Bar -->
-        <Border Grid.Row="2" Background="#ECF0F1" BorderBrush="#BDC3C7" BorderThickness="0,1,0,0" Padding="10">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Status: " FontWeight="Bold"/>
-                <TextBlock Text="{Binding StatusMessage}"/>
-                <TextBlock Text=" | " Margin="10,0"/>
-                <TextBlock>
-                    <Run Text="Listening: "/>
-                    <Run Text="{Binding IsListening}"/>
+        <Border DockPanel.Dock="Bottom" Background="#ECF0F1" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,7">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource InkSoft}" ToolTip="Received since the application (or the service it shows) started, and stored in the database">
+                    <Run Text="{Binding TotalMessagesReceived, Mode=OneWay, StringFormat=N0}"/><Run Text=" received   ·   "/><Run Text="{Binding StoredCount, Mode=OneWay, StringFormat=N0}"/><Run Text=" stored"/>
                 </TextBlock>
-            </StackPanel>
+                <TextBlock Text="{Binding StorageWarning}" Foreground="{StaticResource Danger}" FontWeight="SemiBold" Margin="0,0,16,0" Visibility="{Binding StorageWarning, Converter={StaticResource HasValue}}"/>
+                <TextBlock Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
         </Border>
-    </Grid>
+
+        <TabControl SelectedIndex="{Binding SelectedTab}" BorderThickness="0" Padding="0">
+            <TabControl.ItemContainerStyle>
+                <Style TargetType="TabItem"><Setter Property="Padding" Value="16,7"/></Style>
+            </TabControl.ItemContainerStyle>
+            <TabItem AutomationProperties.Name="Messages"><TabItem.Header><TextBlock Text="Messages" ToolTip="The traces as they arrive, with filters"/></TabItem.Header><views:MessagesView x:Name="Traces"/></TabItem>
+            <TabItem AutomationProperties.Name="Color Rules"><TabItem.Header><TextBlock Text="Color Rules" ToolTip="Colors for the traces that meet what you choose"/></TabItem.Header><views:ColorRulesView/></TabItem>
+            <TabItem AutomationProperties.Name="SQL Analysis"><TabItem.Header><TextBlock Text="SQL Analysis" ToolTip="SQL queries over all the stored traces"/></TabItem.Header><views:SqlAnalysisView x:Name="Sql"/></TabItem>
+            <TabItem AutomationProperties.Name="AI Chat"><TabItem.Header><TextBlock Text="AI Chat" ToolTip="Questions about the traces to an AI model"/></TabItem.Header><views:ChatView/></TabItem>
+            <TabItem AutomationProperties.Name="Settings"><TabItem.Header><TextBlock Text="Settings" ToolTip="AI model, storage and reception"/></TabItem.Header><views:SettingsView/></TabItem>
+        </TabControl>
+    </DockPanel>
 </Window>

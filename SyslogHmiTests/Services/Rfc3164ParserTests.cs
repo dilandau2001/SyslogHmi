@@ -1,4 +1,4 @@
-﻿using SyslogHmi.Models;
+using SyslogHmi.Models;
 using SyslogHmi.Services;
 // ReSharper disable StringLiteralTypo
 // ReSharper disable ClassNeverInstantiated.Global
@@ -128,12 +128,12 @@ namespace SyslogHmiTests.Services
             }
 
             /// <summary>
-            /// Verifies that a malformed timestamp defaults to the current system time while continuing to parse the remaining components.
+            /// Verifies that a malformed timestamp defaults to the current system time and no text is lost.
             /// </summary>
             [Fact]
-            public void WhenTimestampIsCorruptThenFallbackToCurrentTimeAndContinueParsing()
+            public void WhenTimestampIsCorruptThenUseCurrentTimeAndKeepTheWholeText()
             {
-                // Arrange ("Not A Timestamp " is exactly 16 chars)
+                // Arrange: without a valid header, cutting 16 characters would lose text of the message
                 var input = "<13>Not A Timestamp hostname app: message content";
 
                 // Act
@@ -142,9 +142,7 @@ namespace SyslogHmiTests.Services
                 // Assert
                 Assert.NotNull(result);
                 Assert.True((DateTime.UtcNow - result.Timestamp).TotalSeconds < 5);
-                Assert.Equal("hostname", result.Hostname);
-                Assert.Equal("app", result.AppName);
-                Assert.Equal("message content", result.Message);
+                Assert.Equal("Not A Timestamp hostname app: message content", result.Message);
             }
 
             /// <summary>
@@ -360,8 +358,8 @@ namespace SyslogHmiTests.Services
                 Assert.NotNull(result);
                 Assert.Equal(SyslogFacility.Kernel, result.Facility);    // 4 >> 3 = 0
                 Assert.Equal(SyslogSeverity.Warning, result.Severity);   // 4 & 7 = 4
-                Assert.Equal(1, result.Timestamp.Month);                 // Jan
-                Assert.Equal(1, result.Timestamp.Day);
+                Assert.Equal(1, result.Timestamp.ToLocalTime().Month);   // Jan, in the local time of the device
+                Assert.Equal(1, result.Timestamp.ToLocalTime().Day);
                 Assert.Equal("firewall", result.Hostname);
                 Assert.Equal("kernel", result.AppName);
                 Assert.Equal("IN=eth0 OUT= MAC=00:11:22:33:44:55 SRC=10.0.0.5 DST=10.0.0.1 LEN=60", result.Message);
