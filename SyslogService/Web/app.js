@@ -5,6 +5,8 @@ const $ = id => document.getElementById(id);
 const PAGE = 200, MAX_ROWS = 2000;
 const COMPARISONS = { Contains: 'contains', NotContains: 'does not contain', Equals: 'is', NotEquals: 'is not', StartsWith: 'starts with', EndsWith: 'ends with', RegexMatch: 'matches regex' };
 let fields = null, traces = [], rules = [], editing = null, conditions = [], search = 0, timer = 0;
+// The tab of the pipeline shown instead of the stored traces: its id, the number of its last trace and its epoch
+let view = '', viewLast = 0, viewEpoch = '', tabs = [];
 
 function element(tag, properties = {}, ...children) {
   const e = Object.assign(document.createElement(tag), properties);
@@ -64,6 +66,7 @@ async function open() {
   }
   editRule(null);
   selectTab('traces');
+  await loadTabs();
   await loadTraces();
   poll();
 }
@@ -112,7 +115,49 @@ function filterText() {
   return query;
 }
 
+// A tab of the pipeline is filtered here: the service keeps its traces in memory, not in the database
+function passes(t) {
+  const form = $('filters');
+  const lines = name => form.elements[name].value.split('\n').map(l => l.trim().toLowerCase()).filter(l => l);
+  const has = (name, value) => { const wanted = lines(name); return !wanted.length || wanted.some(w => (value ?? '').toLowerCase().includes(w)); };
+  if (!has('host', t.host) || !has('app', t.app) || !has('message', t.message)) return false;
+  const names = (id, checked) => [...$(id).querySelectorAll('input')].filter(i => i.checked === checked).map(i => i.parentElement.textContent);
+  if (names('severities', false).includes(t.severity)) return false;
+  const facilities = names('facilities', true);
+  if (facilities.length && !facilities.includes(t.facility)) return false;
+  const time = new Date(t.timestamp);
+  if (form.elements.from.value && time < new Date(form.elements.from.value)) return false;
+  if (form.elements.to.value && time >= new Date(new Date(form.elements.to.value).getTime() + 60000)) return false;
+  return true;
+}
+
+async function loadTabs() {
+  tabs = await api('tabs');
+  const simple = tabs.length === 1 && tabs[0].id === 'messages';
+  if (simple || !tabs.some(t => t.id === view)) view = '';
+  $('view').replaceChildren(element('option', { value: '', textContent: 'Stored traces' }),
+    ...tabs.map(t => element('option', { value: t.id, textContent: `Live tab: ${t.title}` })));
+  $('view').value = view;
+  $('view').hidden = simple;
+}
+
+async function loadView() {
+  const turn = ++search, id = view;
+  const tab = tabs.find(t => t.id === id);
+  const found = await api(`tabs/${encodeURIComponent(id)}?after=0&max=${MAX_ROWS}`);
+  if (turn !== search || id !== view) return;
+  [viewLast, viewEpoch] = [found.last, tab?.epoch ?? ''];
+  traces = found.traces.filter(passes);
+  $('older').hidden = true;
+  $('trace-rows').replaceChildren(...traces.map(traceRow));
+  showCount();
+}
+
 async function loadTraces(older = false) {
+  if (view) {
+    try { await loadView(); } catch (error) { $('traces-status').textContent = error.message; }
+    return;
+  }
   const turn = older ? search : ++search;
   const query = filterText();
   query.set('limit', PAGE);
@@ -130,6 +175,16 @@ async function loadTraces(older = false) {
 
 async function addNew() {
   if (!$('live').checked) return;
+  if (view) {
+    const tab = tabs.find(t => t.id === view);
+    if (!tab || tab.epoch !== viewEpoch || tab.last < viewLast) { await loadTraces(); return; } // Another pipeline, or the service started again
+    if (tab.last === viewLast) return;
+    const turn = search, id = view;
+    const found = await api(`tabs/${encodeURIComponent(id)}?after=${viewLast}&max=${MAX_ROWS}`);
+    if (turn !== search || id !== view) return;
+    viewLast = found.last;
+    return prepend(found.traces.filter(passes), found.traces.length === MAX_ROWS);
+  }
   const turn = search, query = filterText();
   query.set('limit', 1000);
   query.set('after', traces[0]?.id ?? 0);
@@ -137,13 +192,18 @@ async function addNew() {
   if (turn !== search || !found.length) return;
   const overlap = traces[0]?.id ?? 0;
   const fresh = found.filter(t => t.id > overlap);
-  if (fresh.length === 1000) { await loadTraces(); return; } // More than fit in one answer: start again from the last ones
+  await prepend(fresh, fresh.length === 1000);
+}
+
+async function prepend(fresh, tooMany) {
+  if (tooMany) { await loadTraces(); return; } // More than fit in one answer: start again from the last ones
+  if (!fresh.length) return;
   traces = fresh.concat(traces);
   $('trace-rows').prepend(...fresh.map(traceRow));
   if (traces.length > MAX_ROWS) {
     traces.length = MAX_ROWS;
     while ($('trace-rows').childElementCount > MAX_ROWS) $('trace-rows').lastElementChild.remove();
-    $('older').hidden = false;
+    $('older').hidden = !!view;
   }
   showCount();
 }
@@ -178,6 +238,7 @@ $('filters').addEventListener('input', filtersChanged);
 $('filters').addEventListener('reset', () => setTimeout(filtersChanged));
 $('filters').addEventListener('submit', e => e.preventDefault());
 $('older').addEventListener('click', () => loadTraces(true));
+$('view').addEventListener('change', () => { view = $('view').value; loadTraces(); });
 
 $('export').addEventListener('change', () => {
   const query = filterText();
@@ -213,9 +274,12 @@ async function poll() {
   try {
     const s = await api('status');
     $('problem').textContent = s.problem;
-    $('state').textContent = s.listening ? `Listening on TCP:${s.tcp} and UDP:${s.udp}${s.localOnly ? ' (only the computer of the service)' : ''}` : 'Not listening';
+    $('state').textContent = s.listening ? `Listening on ${s.ports || `TCP:${s.tcp} and UDP:${s.udp}${s.localOnly ? ' (this computer only)' : ''}`}` : 'Not listening';
     $('counts').textContent = `${s.received.toLocaleString()} received · ${s.stored.toLocaleString()} stored · ${s.version}`;
-    if (!document.hidden && !$('traces').hidden) await addNew();
+    if (!document.hidden && !$('traces').hidden) {
+      await loadTabs();
+      await addNew();
+    }
   } catch (error) { $('problem').textContent = error.message; }
   clearTimeout(timer);
   if (!$('app').hidden) timer = setTimeout(poll, 2000);

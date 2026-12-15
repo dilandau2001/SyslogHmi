@@ -75,3 +75,54 @@ namespace SyslogHmi.Services
         public void DeleteColorRule(int ruleId) => _store.DeleteColorRule(ruleId);
     }
 }
+
+namespace SyslogHmi.Services
+{
+    /// <summary>
+    /// What SQL Analysis and AI Chat read: the traces in use (of this application or of a service) or another database
+    /// that a Source box of the analysis pipeline names. Everything else, such as the color rules, stays in the store in use.
+    /// </summary>
+    public sealed class QuerySource(ITraceStore local) : ITraceStore
+    {
+        private volatile TraceDatabase _database;
+
+        /// <summary>The other database; null for the traces in use.</summary>
+        public TraceDatabase Database
+        {
+            get => _database;
+            set
+            {
+                var old = _database;
+                _database = value;
+                if (old != value) old?.Dispose();
+            }
+        }
+
+        /// <summary>The SQL the queries have to be written in.</summary>
+        public string Dialect => _database?.Dialect ?? "SQLite";
+
+        /// <summary>The table of the traces.</summary>
+        public string Table => (_database as ServerTraceDatabase)?.Table ?? "SyslogMessages";
+
+        public bool IsSqlite => _database is null or SqliteTraceDatabase;
+
+        public string Place => _database?.Place ?? local.Place;
+
+        public List<SyslogMessage> GetLastMessages(int count) => _database?.Read(new TraceFilter(), count) ?? local.GetLastMessages(count);
+        public List<SyslogMessage> GetMessagesBefore(long id, int count) => _database?.Read(new TraceFilter { BeforeId = id }, count) ?? local.GetMessagesBefore(id, count);
+        public long GetTotalMessageCount() => _database?.Count() ?? local.GetTotalMessageCount();
+        public long GetSizeOnDisk() => _database == null ? local.GetSizeOnDisk() : 0;
+
+        public QueryResult ExecuteQuery(string sql, int maxRows, CancellationToken cancellationToken = default, TimeSpan? timeout = null) =>
+            _database is { } database ? database.ExecuteQuery(sql, maxRows, cancellationToken, timeout) : local.ExecuteQuery(sql, maxRows, cancellationToken, timeout);
+
+        public bool HasImport(string source) => local.HasImport(source);
+        public ImportResult Import(string path, string source, CancellationToken cancellationToken) => local.Import(path, source, cancellationToken);
+        public int DeleteImported() => local.DeleteImported();
+        public void DeleteAllMessages() => local.DeleteAllMessages();
+        public List<ColorRule> GetAllColorRules() => local.GetAllColorRules();
+        public void SaveColorRule(ColorRule rule) => local.SaveColorRule(rule);
+        public void SaveColorRuleOrder(IReadOnlyList<int> ids) => local.SaveColorRuleOrder(ids);
+        public void DeleteColorRule(int ruleId) => local.DeleteColorRule(ruleId);
+    }
+}

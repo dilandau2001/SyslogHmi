@@ -58,79 +58,10 @@
 
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
-                        <TextBlock Text="Storage" Style="{StaticResource Heading}"/>
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12" Text="Every trace is stored in the database. The Messages tab only shows the last ones; use Search all stored to reach the rest."/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                            <TextBlock Text="{Binding Usage}" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <Button Content="Open data folder" ToolTip="Opens the folder with the database and the settings" Style="{StaticResource Button}" Command="{Binding OpenDataFolderCommand}"/>
-                        </StackPanel>
-                        <TextBlock Text="Traces shown in Messages (1,000 to 2,000,000)" Style="{StaticResource Label}"/>
-                        <TextBox Text="{Binding MaxVisibleMessages, UpdateSourceTrigger=LostFocus}" Width="350" HorizontalAlignment="Left" Margin="0,0,0,14" ToolTip="Number from 1000 to 2000000. Each 100,000 use about 40 MB of memory; all are stored anyway" Style="{StaticResource Input}"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Delete imported traces..." ToolTip="Deletes the traces that came from CSV files, after asking you. The received ones stay" Style="{StaticResource DangerButton}" Command="{Binding DeleteImportedCommand}"/>
-                            <Button Content="Delete all stored traces..." ToolTip="Empties the database, after asking you. It cannot be undone" Style="{StaticResource DangerButton}" Command="{Binding DeleteAllCommand}"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource Card}" DataContext="{Binding Storage}">
-                    <StackPanel>
-                        <TextBlock Text="{Binding Title, Mode=OneWay}" Style="{StaticResource Heading}"/>
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12" Text="Without limits, the database grows until the disk is full. Choose how many days to keep, a size, or both: the first one reached applies."/>
-                        <StackPanel IsEnabled="{Binding IsReady}">
-                            <UniformGrid Columns="2" Margin="0,0,0,14">
-                                <StackPanel Margin="0,0,10,12">
-                                    <TextBlock Text="Days to keep (0: for ever)" Style="{StaticResource Label}"/>
-                                    <TextBox Text="{Binding KeepDays, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Days to keep" ToolTip="Whole number of days since a trace arrived. The older ones leave the database"/>
-                                </StackPanel>
-                                <StackPanel Margin="0,0,0,12">
-                                    <TextBlock Text="Largest size in MB (0: no limit)" Style="{StaticResource Label}"/>
-                                    <TextBox Text="{Binding MaxSizeMb, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Largest size" ToolTip="Whole number, from 100. Example: 10000 is about 10 GB. Checked every minute: above it, the oldest traces leave until a tenth is free"/>
-                                </StackPanel>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock Text="Clean" Style="{StaticResource Label}"/>
-                                    <ComboBox ItemsSource="{x:Static vm:StorageViewModel.Periods}" DisplayMemberPath="Text" SelectedValuePath="Value" SelectedValue="{Binding CleanEveryDays}" Padding="8,6" AutomationProperties.Name="Clean" ToolTip="How often the traces that are past their days leave. If the computer was off, it is done when it starts"/>
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Text="At" Style="{StaticResource Label}"/>
-                                    <ComboBox ItemsSource="{x:Static vm:StorageViewModel.Hours}" DisplayMemberPath="Text" SelectedValuePath="Value" SelectedValue="{Binding CleanHour}" Padding="8,6" AutomationProperties.Name="Hour" ToolTip="Local time. Choose an hour with few traces: a day with many uses the disk for some minutes. The reception goes on meanwhile"/>
-                                </StackPanel>
-                            </UniformGrid>
-                            <CheckBox Style="{StaticResource Switch}" Content="Save the old traces to files before they leave" ToolTip="Writes a CSV file for each day, which Import CSV can read back. Without this they are deleted for good" IsChecked="{Binding Archive}" Margin="0,0,0,12"/>
-                            <StackPanel Visibility="{Binding Archive, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,14">
-                                <TextBlock Text="Folder" Style="{StaticResource Label}"/>
-                                <Grid IsEnabled="{Binding IsLocal, Mode=OneWay}" Margin="0,0,0,12">
-                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBox Text="{Binding ArchiveFolder, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Archive folder" ToolTip="Folder for the files with the old traces. Example: D:\Logs. The one of a service is chosen when it is installed"/>
-                                    <Button Grid.Column="1" Content="Choose..." ToolTip="Chooses the folder in a window" Style="{StaticResource Button}" Margin="8,0,0,0" Command="{Binding ChooseFolderCommand}"/>
-                                </Grid>
-                                <UniformGrid Columns="3">
-                                    <StackPanel Margin="0,0,10,0">
-                                        <TextBlock Text="Compression" Style="{StaticResource Label}"/>
-                                        <ComboBox ItemsSource="{x:Static vm:StorageViewModel.Compressions}" DisplayMemberPath="Text" SelectedValuePath="Value" SelectedValue="{Binding Compression}" Padding="8,6" AutomationProperties.Name="Compression" ToolTip="Compressed files end in .csv.gz. 7-Zip and Import CSV open them"/>
-                                    </StackPanel>
-                                    <StackPanel Margin="0,0,10,0">
-                                        <TextBlock Text="Days to keep the files (0: for ever)" Style="{StaticResource Label}"/>
-                                        <TextBox Text="{Binding KeepArchivesDays, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Days to keep the files" ToolTip="Whole number of days since the file was written. Then it is deleted for good"/>
-                                    </StackPanel>
-                                    <StackPanel>
-                                        <TextBlock Text="Their largest size in MB (0: no limit)" Style="{StaticResource Label}"/>
-                                        <TextBox Text="{Binding MaxArchivesMb, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="Largest size of the files" ToolTip="Whole number, from 100, for all the files together. Above it, the oldest ones are deleted for good"/>
-                                    </StackPanel>
-                                </UniformGrid>
-                            </StackPanel>
-                        </StackPanel>
-                        <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" Margin="0,0,0,12"/>
-                        <Button Content="Clean now" HorizontalAlignment="Left" Style="{StaticResource Button}" Command="{Binding CleanNowCommand}" ToolTip="Applies the saved limits now, without waiting for the hour. Save first if you have changed them"/>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
                         <TextBlock Text="Reception" Style="{StaticResource Heading}"/>
                         <CheckBox Style="{StaticResource Switch}" Content="Start listening when the application opens" ToolTip="Receives traces from the start, without pressing Start" IsChecked="{Binding StartListeningOnLaunch}" Margin="0,0,0,10"/>
-                        <CheckBox Style="{StaticResource Switch}" Content="Accept traces only from this computer (from the next START)" ToolTip="Other devices will not be able to send traces here" IsChecked="{Binding LocalOnly}"/>
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="Syslog has no password: anyone in the network who reaches the ports can send traces. Use the Windows firewall to limit who can."/>
+                        <TextBlock Style="{StaticResource Hint}" Text="The ports, the filters and where the traces go are the boxes of the Pipeline tab, in Live. How long the traces stay is in its Store in DB box."/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="Syslog has no password: anyone in the network who reaches the ports can send traces. Use Only this computer in the Input box, or the Windows firewall, to limit who can."/>
                     </StackPanel>
                 </Border>
 
@@ -138,7 +69,7 @@
                     <StackPanel>
                         <TextBlock Text="Windows service" Style="{StaticResource Heading}"/>
                         <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
-                                   Text="Optional. The service receives traces from the moment Windows starts, without this application, and shows them in a web page. It takes the ports and the reception options of this application, as they are saved now; press Update service after changing them. A new service also takes the options of Old traces; later, change them in its web page, or here connected to it."/>
+                                   Text="Optional. The service receives traces from the moment Windows starts, without this application, and shows them in a web page. A new service receives on the ports of the first Input box, to a tab and its own database, with the limits of the local Store in DB box. Later, connect to it (button at the top right) to change its pipeline."/>
                         <TextBlock Text="{Binding StateText, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,12"/>
                         <UniformGrid Columns="2" Margin="0,0,0,12">
                             <StackPanel Margin="0,0,10,0">

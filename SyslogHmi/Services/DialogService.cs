@@ -18,11 +18,29 @@ namespace SyslogHmi.Services
 
         /// <summary>Yes or no, with no as the default.</summary>
         bool Confirm(string title, string question);
+
+        /// <summary>A file to open; null if the user cancels.</summary>
+        string AskOpenFile(string title, string filter) => null;
+
+        /// <summary>Where to save a file; null if the user cancels.</summary>
+        string AskSaveFile(string title, string filter, string name) => null;
     }
 
     /// <summary>The Windows dialogs.</summary>
     public sealed class DialogService : IDialogService
     {
+        public string AskOpenFile(string title, string filter)
+        {
+            var dialog = new OpenFileDialog { Title = title, Filter = filter };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        }
+
+        public string AskSaveFile(string title, string filter, string name)
+        {
+            var dialog = new SaveFileDialog { Title = title, Filter = filter, FileName = name };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        }
+
         public (string Path, ExportFormat Format)? AskExportFile(string filter)
         {
             var dialog = new SaveFileDialog { Title = "Export", Filter = filter, FileName = $"syslog_export_{DateTime.Now:yyyyMMdd_HHmmss}" };

@@ -1,4 +1,5 @@
 #nullable disable
+using System.Linq;
 using System.Runtime.CompilerServices;
 using SyslogHmi.Models;
 using SyslogHmi.Services;
@@ -77,6 +78,12 @@ internal sealed class FakeDialogs : IDialogService
     public string AskImportFile() => Import;
     public string AskFolder(string title) => Folder;
 
+    /// <summary>The file to open, or where to save one.</summary>
+    public string File { get; set; }
+
+    public string AskOpenFile(string title, string filter) => File;
+    public string AskSaveFile(string title, string filter, string name) => File;
+
     public bool Confirm(string title, string question)
     {
         Questions.Add(question);
@@ -96,4 +103,21 @@ internal static class Wait
 
         Assert.Fail("It did not happen: " + what);
     }
+}
+
+/// <summary>The ports and limits of the settings, which live in the live pipeline.</summary>
+internal static class TestSettings
+{
+    /// <summary>The live pipeline to start with, on these ports, with the limits it had.</summary>
+    public static void Ports(this AppSettings s, int tcp, int udp, bool localOnly = true) =>
+        s.Pipeline = Pipeline.Simple(tcp, udp, localOnly, s.Pipeline?.LocalDatabase?.Database.Storage);
+
+    public static InputOptions In(this AppSettings s) => s.CurrentPipeline().Nodes.First(n => n.Kind == NodeKind.Input).Input;
+    public static int Tcp(this AppSettings s) => s.In().TcpPort;
+    public static int Udp(this AppSettings s) => s.In().UdpPort;
+
+    /// <summary>The limits of the local database.</summary>
+    public static StorageSettings Limits(this AppSettings s) => s.CurrentPipeline().LocalDatabase.Database.Storage;
+
+    public static void SetLimits(this AppSettings s, StorageSettings limits) => s.CurrentPipeline().LocalDatabase.Database.Storage = limits;
 }

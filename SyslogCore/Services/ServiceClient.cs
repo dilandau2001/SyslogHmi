@@ -146,6 +146,25 @@ namespace SyslogHmi.Services
 
         public void CleanStorage() => Send(HttpMethod.Post, "api/storage/clean", null, Short, default).Dispose();
 
+        public PipelineState GetPipeline() => Get<PipelineState>("api/pipeline");
+
+        /// <summary>The service checks it again: a problem comes as an error. The passwords go apart, by the id of their box.</summary>
+        public PipelineState SavePipeline(Pipeline pipeline) => Post<PipelineState>("api/pipeline", new
+        {
+            pipeline = pipeline.WithoutSecrets(),
+            simple = false,
+            passwords = pipeline.Nodes.Where(n => n.Database is { Password.Length: > 0 }).ToDictionary(n => n.Id, n => n.Database.Password)
+        }, Short);
+
+        public List<TabInfo> GetTabs() => Get<List<TabInfo>>("api/tabs");
+
+        /// <summary>The traces of a tab after a number, newest first, and the number of the newest.</summary>
+        public (List<SyslogMessage> Traces, long Last) GetTab(string id, long after, int max)
+        {
+            var answer = Get<TabTraces>($"api/tabs/{Uri.EscapeDataString(id)}?after={after}&max={max}");
+            return (answer.Traces.Select(t => t.ToMessage()).ToList(), answer.Last);
+        }
+
         public bool HasImport(string source) =>
             ExecuteQuery($"SELECT EXISTS (SELECT 1 FROM SyslogMessages WHERE Source = {SqlFilter.Literal(source)})", 1).Rows[0][0] is 1L;
 

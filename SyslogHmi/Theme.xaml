@@ -4,6 +4,7 @@
 
     <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
     <converters:HasValueToVisibilityConverter x:Key="HasValue"/>
+    <converters:IsToVisibilityConverter x:Key="Is"/>
     <converters:StringToColorBrushConverter x:Key="ColorBrush"/>
     <converters:SingleLineConverter x:Key="SingleLine"/>
     <converters:SameTextConverter x:Key="SameText"/>

@@ -76,17 +76,90 @@ public class ViewTests : DatabaseTest
         Pump();
         without.AddRange(ControlsWithoutToolTip(window.SourcePanel.Child));
         main.ConnectionViewModel.IsOpen = false;
-        for (var tab = 0; tab < 5; tab++)
+        // Every tab of both modes
+        foreach (var mode in new[] { PipelineMode.Analysis, PipelineMode.Live })
         {
-            main.SelectedTab = tab;
-            Pump();
-            without.AddRange(ControlsWithoutToolTip(window));
+            main.Mode = mode;
+            foreach (var page in main.Pages.ToList())
+            {
+                main.SelectedPage = page;
+                Pump();
+                without.AddRange(ControlsWithoutToolTip(window).Select(c => $"{page.Title}: {c}"));
+            }
         }
+
+        // The results of the analysis, in their tab
+        main.Mode = PipelineMode.Analysis;
+        var run = main.RunAnalysisAsync();
+        Pump(() => run.IsCompleted);
+        Assert.Equal(2, main.ResultTabs[0].Messages.Count);
+        Assert.Equal(main.ResultTabs[0], main.SelectedTraceTab);
+        Pump();
+        without.AddRange(ControlsWithoutToolTip(window));
+
+        // The analysis pipeline, with a box of each kind and each database
+        main.ShowPage(PageKind.AnalysisPipeline);
+        Pump();
+        var analysis = main.AnalysisPipelineViewModel;
+        foreach (var item in analysis.Palette)
+        {
+            var node = analysis.AddNode(item.Kind, 600, 100);
+            foreach (var kind in node.IsDatabaseBox ? node.DatabaseKinds.Select(k => k.Value).ToArray() : [default])
+            {
+                if (node.IsDatabaseBox) node.DatabaseKind = kind;
+                Pump();
+                without.AddRange(ControlsWithoutToolTip(window).Select(c => $"Analysis {item.Name} {kind}: {c}"));
+            }
+        }
+
+        analysis.RevertCommand.Execute(null);
+
+        // The live pipeline, with a box of each kind selected in turn, and two tabs of traces
+        var before = App.Settings.Current.CurrentPipeline().Clone();
+        main.ShowPage(PageKind.Pipeline);
+        Pump();
+        var editor = main.PipelineViewModel;
+        editor.SelectedNode = editor.Nodes.Single(n => n.IsStore);
+        Pump(() => main.LocalDatabase.Summary.Length > 0);
+        without.AddRange(ControlsWithoutToolTip(window).Select(c => $"Local database: {c}"));
+        foreach (var item in editor.Palette)
+        {
+            var node = editor.AddNode(item.Kind, 600, 100);
+            if (node.IsFilter) node.FilterMenu.First(f => f.Name == "Severity").Command.Execute(null);
+            if (node.IsFilter) node.FilterMenu.First(f => f.Name == "Message").Command.Execute(null);
+            if (node.IsFile) node.FileFormat = FileFormat.Csv;
+            if (node.IsStore) node.DatabaseKind = DatabaseKind.SqlServer;
+            Pump();
+            without.AddRange(ControlsWithoutToolTip(window).Select(c => $"{item.Kind}: {c}"));
+        }
+
+        editor.SelectedLink = editor.Links[0];
+        Pump();
+        without.AddRange(ControlsWithoutToolTip(window));
+        var tab2 = editor.Nodes.Last(n => n.IsTab);
+        Assert.True(editor.Connect(editor.Nodes.First(n => n.IsInput), tab2));
+        editor.Nodes.Where(n => !n.IsInput && editor.Links.All(l => l.To != n)).ToList().ForEach(n => { editor.SelectedNode = n; editor.Delete(); });
+        editor.Nodes.Where(n => n.IsInput && editor.Links.All(l => l.From != n)).ToList().ForEach(n => { editor.SelectedNode = n; editor.Delete(); });
+        Assert.Empty(editor.Problems);
+        // As Apply does, without its question in a real window
+        App.Settings.Current.Pipeline = editor.Build();
+        App.Settings.Apply();
+        _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
+        Pump(() => main.TraceTabs.Count == 2);
+        Assert.Contains(main.Pages, p => p.Tab == main.TraceTabs[1]); // Its own tab at the top
+        main.SelectedPage = main.Pages.Single(p => p.Tab == main.TraceTabs[1]);
+        Pump();
+        without.AddRange(ControlsWithoutToolTip(window));
+        App.Settings.Current.Pipeline = before;
+        App.Settings.Apply();
+        _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
+        Pump(() => main.TraceTabs.Count == 1 && main.Messages.Count == 2);
 
         Assert.Empty(without.Distinct());
 
         // What is being looked at stays in its place of the screen while others arrive
-        main.SelectedTab = 0;
+        main.ShowPage(PageKind.Traces);
+        Assert.Equal(main.MainTab, main.SelectedTraceTab);
         main.Traces.Add(Enumerable.Range(0, 3_000).Select(i => Trace("before " + i)).ToList());
         Pump();
         var grid = window.Traces.TraceGrid;
@@ -125,7 +198,7 @@ public class ViewTests : DatabaseTest
         Pump();
         Assert.Equal("after 0", ((TraceRow)((DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(0)).Item).Trace.Message);
 
-        main.SelectedTab = 2;
+        main.ShowPage(PageKind.Sql);
         main.SqlAnalysisViewModel.QueryText = "SELECT Severity, COUNT(*) FROM SyslogMessages GROUP BY Severity";
         main.SqlAnalysisViewModel.ExecuteQueryCommand.Execute(null);
         Pump(() => main.SqlAnalysisViewModel.IsTable);
@@ -147,7 +220,7 @@ public class ViewTests : DatabaseTest
         Pump();
         Assert.Equal(Visibility.Collapsed, second.Traces.TraceGrid.Columns.Single(c => (string)c.Header == "Facility").Visibility);
         second.Close();
-        Assert.Empty(errors.Messages);
+        Assert.True(errors.Messages.Count == 0, string.Join("\n", errors.Messages));
     }
 
     /// <summary>Controls the user can press or write in that do not explain themselves.</summary>

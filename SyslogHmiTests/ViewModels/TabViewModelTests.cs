@@ -140,7 +140,7 @@ public class SettingsViewModelTests : DatabaseTest
     private readonly FakeDialogs _dialogs = new();
     private readonly SettingsViewModel _view;
 
-    public SettingsViewModelTests() => _view = new SettingsViewModel(_settings, Database, _dialogs);
+    public SettingsViewModelTests() => _view = new SettingsViewModel(_settings, _dialogs);
 
     [Fact]
     public void SavesWhatWasWritten()
@@ -148,11 +148,11 @@ public class SettingsViewModelTests : DatabaseTest
         _view.BaseUrl = "localhost:11434";
         _view.Model = " qwen ";
         _view.ApiKey = "sample-key";
-        _view.MaxVisibleMessages = 5;
+        _view.StartListeningOnLaunch = true;
         _view.SaveCommand.Execute(null);
 
         Assert.Equal("Saved", _view.Status);
-        Assert.Equal(("http://localhost:11434/v1", "qwen", 1000), (_settings.Current.Ai.BaseUrl, _settings.Current.Ai.Model, _view.MaxVisibleMessages));
+        Assert.Equal(("http://localhost:11434/v1", "qwen", true), (_settings.Current.Ai.BaseUrl, _settings.Current.Ai.Model, _settings.Current.StartListeningOnLaunch));
         Assert.Equal("sample-key", SettingsService.Unprotect(_settings.Current.Ai.ProtectedApiKey));
         Assert.Equal(("", true), (_view.ApiKey, _view.HasStoredKey));
     }
@@ -180,44 +180,54 @@ public class SettingsViewModelTests : DatabaseTest
         Assert.Contains("without encryption", _view.ServerWarning);
     }
 
+    /// <summary>The limits of the local database are properties of its Store in DB box.</summary>
     [Fact]
-    public void RetentionAsksFirst()
+    public async Task RetentionAsksFirst()
     {
-        _view.Storage.KeepDays = 7;
-        _view.SaveCommand.Execute(null);
-        Assert.Equal(0, _settings.Current.Storage.KeepDays);
+        var main = new MainViewModel(_settings, Database, _dialogs, new FakeService());
+        var editor = main.PipelineViewModel;
+        editor.SelectedNode = editor.Nodes.Single(n => n.IsStore);
+        var store = editor.SelectedNode;
+        Assert.True(store.HasFullLimits && editor.ShowsLocalDatabase);
+        store.KeepDays = 7;
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.Equal(0, _settings.Current.Limits().KeepDays);
         _dialogs.Answer = true;
-        _view.Storage.Archive = false;
-        _view.SaveCommand.Execute(null);
-        Assert.Equal(7, _settings.Current.Storage.KeepDays);
+        store.Archive = false;
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.Equal(7, _settings.Current.Limits().KeepDays);
         Assert.Contains("DELETED", _dialogs.Questions[^1]);
 
-        // It does not ask again if nothing of this changed
-        _view.SaveCommand.Execute(null);
-        Assert.Equal((2, "Saved"), (_dialogs.Questions.Count, _view.Status));
-        _view.Storage.ArchiveFolder = "Logs";
-        _view.SaveCommand.Execute(null);
-        Assert.Contains("whole path", _view.Status);
+        // It does not tell again if nothing of this changed
+        editor.Name = "Other name";
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.DoesNotContain("DELETED", _dialogs.Questions[^1]);
+        store.Archive = true;
+        store.ArchiveFolder = "Logs";
+        Assert.Contains(editor.Problems, p => p.Contains("whole path"));
         _dialogs.Folder = @"C:\Logs";
-        _view.Storage.ChooseFolderCommand.Execute(null);
-        _view.SaveCommand.Execute(null);
-        Assert.Equal(@"C:\Logs", _settings.Current.Storage.ArchiveFolder);
-        _view.Storage.KeepDays = 99;
-        _view.RevertCommand.Execute(null);
-        Assert.Equal(7, _view.Storage.KeepDays);
+        editor.ChooseArchiveFolderCommand.Execute(null);
+        Assert.Empty(editor.Problems);
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.Equal(@"C:\Logs", _settings.Current.Limits().ArchiveFolder);
+        store.KeepDays = 99;
+        editor.RevertCommand.Execute(null);
+        Assert.Equal(7, editor.Nodes.Single(n => n.IsStore).KeepDays);
+        main.Shutdown();
     }
 
     [Fact]
     public async Task DeletingEverythingAsksFirst()
     {
         Database.SaveMessagesBulk([Trace()]);
-        _view.DeleteAllCommand.Execute(null);
-        await Wait.Until(() => _dialogs.Questions.Count == 1 && _view.DeleteAllCommand.CanExecute(null), "it asks");
+        var local = new StorageViewModel(_settings, Database, _dialogs, new RetentionService(Database));
+        local.DeleteAllCommand.Execute(null);
+        await Wait.Until(() => _dialogs.Questions.Count == 1 && local.DeleteAllCommand.CanExecute(null), "it asks");
         Assert.Equal(1, Database.GetTotalMessageCount());
 
         _dialogs.Answer = true;
-        _view.DeleteAllCommand.Execute(null);
-        await Wait.Until(() => _view.Usage.StartsWith("0 traces"), "they are deleted");
+        local.DeleteAllCommand.Execute(null);
+        await Wait.Until(() => local.Summary.Contains("0 traces"), "they are deleted: " + local.Summary);
     }
 
     [Fact]
@@ -236,10 +246,10 @@ public class MainViewModelTests : DatabaseTest
     private readonly SettingsService _settings = new(TestEnvironment.NewPath(".json"));
     private readonly FakeDialogs _dialogs = new();
 
-    private MainViewModel Main()
+    private MainViewModel Main(Action<Pipeline> change = null)
     {
-        _settings.Current.LocalOnly = true;
-        (_settings.Current.TcpPort, _settings.Current.UdpPort) = (FreeTcpPort(), FreeUdpPort());
+        _settings.Current.Ports(FreeTcpPort(), FreeUdpPort());
+        change?.Invoke(_settings.Current.Pipeline);
         return new MainViewModel(_settings, Database, _dialogs);
     }
 
@@ -276,7 +286,8 @@ public class MainViewModelTests : DatabaseTest
         main.FilterViewModel.ClearFiltersCommand.Execute(null);
         main.SearchStoredCommand.Execute(null);
         await Wait.Until(() => main.SqlAnalysisViewModel.Messages.Count == 100, "the search ends");
-        Assert.Equal(2, main.SelectedTab);
+        Assert.Equal(PageKind.Sql, main.CurrentPage);
+        main.ShowLiveCommand.Execute(null);
 
         main.ClearMessagesCommand.Execute(null);
         Assert.Empty(main.Messages);
@@ -288,8 +299,7 @@ public class MainViewModelTests : DatabaseTest
     public async Task LoadsTheLastTracesAndRemembersTheRest()
     {
         Database.SaveMessagesBulk(Enumerable.Range(0, 1_500).Select(i => Trace(i.ToString())));
-        _settings.Current.MaxVisibleMessages = 1_000;
-        var main = Main();
+        var main = Main(p => p.Find("messages").Tab.Keep = 1_000);
         await main.InitializeAsync();
         Assert.Equal((1_000, "1499", 1_500L), (main.Messages.Count, main.Messages[0].Message, main.StoredCount));
 
@@ -309,11 +319,11 @@ public class MainViewModelTests : DatabaseTest
     public async Task OldTracesAreRemovedWhileItRuns()
     {
         Database.SaveMessagesBulk([Trace("old", received: DateTime.UtcNow.AddDays(-10)), Trace("new")]);
-        _settings.Current.Storage = new StorageSettings { KeepDays = 5, ArchiveFolder = TestEnvironment.NewPath("") };
-        var main = Main();
+        var folder = TestEnvironment.NewPath("");
+        var main = Main(p => p.LocalDatabase.Database.Storage = new StorageSettings { KeepDays = 5, ArchiveFolder = folder });
         main.Refresh();
         await Wait.Until(() => main.StatusMessage.Contains("1 old traces left"), "the retention runs");
-        Assert.Single(Directory.GetFiles(_settings.Current.Storage.ArchiveFolder));
+        Assert.Single(Directory.GetFiles(folder));
         main.Shutdown();
     }
 
@@ -321,11 +331,10 @@ public class MainViewModelTests : DatabaseTest
     public void WrongPortsAreExplained()
     {
         var main = Main();
-        main.SelectedTcpPort = 0;
+        _settings.Current.In().TcpPort = 0;
         main.StartListeningCommand.Execute(null);
         Assert.Contains("between 1 and 65535", main.StatusMessage);
         Assert.False(main.IsListening);
         main.Shutdown();
-        Assert.NotEqual(0, _settings.Current.TcpPort);
     }
 }

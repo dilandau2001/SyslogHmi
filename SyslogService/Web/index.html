@@ -41,6 +41,7 @@
       </form>
       <section>
         <div class="bar">
+          <select id="view" title="Stored traces: searched in the database with the filters. A tab of the pipeline: the last traces that went to it, kept by the service" hidden></select>
           <label class="check" title="Adds the new traces as they arrive"><input id="live" type="checkbox" checked> Live</label>
           <button id="import" title="Adds the traces of a CSV file captured somewhere else. The first line has to be the names of the columns: Timestamp, Hostname, AppName, Severity, Facility, Message...">Import CSV...</button>
           <input id="file" type="file" accept=".csv,.gz,.tsv,.txt" hidden>

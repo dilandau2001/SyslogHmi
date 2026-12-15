@@ -25,7 +25,7 @@ public class WebServiceTests : DatabaseTest, IAsyncLifetime
     private async Task StartAsync(bool remote)
     {
         var s = _settings.Current;
-        (s.TcpPort, s.UdpPort, s.LocalOnly) = (TestEnvironment.FreePort(), TestEnvironment.FreePort(), true);
+        s.Ports(TestEnvironment.FreePort(), TestEnvironment.FreePort());
         s.Web = new WebSettings { Port = TestEnvironment.FreePort(), Remote = remote, PasswordHash = PasswordHash.Create(Password) };
         _app = WebServer.Create(_settings, Database);
         await _app.StartAsync();
@@ -61,14 +61,14 @@ public class WebServiceTests : DatabaseTest, IAsyncLifetime
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await _client.GetAsync("api/storage")).StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await _client.PostAsJsonAsync("api/storage", new { keepDays = 1 })).StatusCode);
         await LoginAsync();
-        _settings.Current.Storage.ArchiveFolder = TestEnvironment.NewPath("");
-        var folder = _settings.Current.Storage.ArchiveFolder;
+        _settings.Current.Limits().ArchiveFolder = TestEnvironment.NewPath("");
+        var folder = _settings.Current.Limits().ArchiveFolder;
         Database.SaveMessagesBulk([Trace("old", received: DateTime.UtcNow.AddDays(-10)), Trace("new")]);
         Assert.Equal(0, (await GetAsync("storage")).GetProperty("settings").GetProperty("keepDays").GetInt32());
 
         var response = await _client.PostAsJsonAsync("api/storage", new { keepDays = 5, maxSizeMb = 1, cleanEveryDays = 7, cleanHour = 4, archive = true, compression = "Fast", archiveFolder = @"C:\Elsewhere" });
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        var stored = new SettingsService(_settings.Path).Current.Storage;
+        var stored = new SettingsService(_settings.Path).Current.Limits();
         Assert.Equal((5, 100, 7, 4, ArchiveCompression.Fast, folder), (stored.KeepDays, stored.MaxSizeMb, stored.CleanEveryDays, stored.CleanHour, stored.Compression, stored.ArchiveFolder));
         await Wait.Until(() => Database.GetTotalMessageCount() == 1, "it cleans with the new values");
         await Wait.Until(() => Directory.GetFiles(folder, "*.gz").Length == 1, "and saves the old traces");
@@ -139,7 +139,7 @@ public class WebServiceTests : DatabaseTest, IAsyncLifetime
         await Wait.Until(() => reception.IsListening, "the service listens");
         using var udp = new UdpClient();
         foreach (var text in new[] { "<11>Oct 11 22:14:15 web1 app: <script>bad</script>", "<14>Oct 11 22:14:16 db1 app: fine" })
-            await udp.SendAsync(Encoding.UTF8.GetBytes(text), "127.0.0.1", _settings.Current.UdpPort);
+            await udp.SendAsync(Encoding.UTF8.GetBytes(text), "127.0.0.1", _settings.Current.Udp());
         await Wait.Until(() => Database.GetTotalMessageCount() == 2, "the traces are stored");
 
         var traces = await GetAsync("traces");
@@ -222,7 +222,7 @@ public class WebServiceTests : DatabaseTest, IAsyncLifetime
         await ((IAsyncLifetime)this).DisposeAsync();
         using var other = new TcpListener(IPAddress.Loopback, 0);
         other.Start();
-        _settings.Current.TcpPort = ((IPEndPoint)other.LocalEndpoint).Port;
+        _settings.Current.Ports(((IPEndPoint)other.LocalEndpoint).Port, TestEnvironment.FreePort());
         _settings.Current.Web.Port = TestEnvironment.FreePort();
         _app = WebServer.Create(_settings, Database);
         var reception = _app.Services.GetRequiredService<Reception>();
@@ -231,6 +231,65 @@ public class WebServiceTests : DatabaseTest, IAsyncLifetime
         await Wait.Until(() => reception.Problem.Contains("Could not open TCP port"), "the problem is told");
         other.Stop();
         await Wait.Until(() => reception.IsListening && reception.Problem == "", "it listens when the port is free");
+    }
+
+    [Fact]
+    public async Task ThePipelineIsChangedInThePage()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("api/pipeline")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("api/tabs")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.PostAsJsonAsync("api/pipeline", new { simple = true })).StatusCode);
+        await LoginAsync();
+        var reception = _app.Services.GetRequiredService<Reception>();
+        await Wait.Until(() => reception.IsListening, "it listens");
+
+        var state = await GetAsync("pipeline");
+        Assert.Equal("Simple", state.GetProperty("pipeline").GetProperty("name").GetString());
+        Assert.Equal("messages", Assert.Single((await GetAsync("tabs")).EnumerateArray()).GetProperty("id").GetString());
+
+        // Two tabs; the second one only with errors
+        var pipeline = Pipeline.Simple(_settings.Current.Tcp(), _settings.Current.Udp(), true);
+        var errors = PipelineNode.Create(NodeKind.Filter);
+        errors.Filter.Conditions.Add(new ColorCondition { PropertyName = "Severity", ComparisonValue = "3" });
+        var tab = PipelineNode.Create(NodeKind.ShowInTab);
+        tab.Title = "Errors";
+        pipeline.Nodes.AddRange([errors, tab]);
+        pipeline.Links.AddRange([new("input", errors.Id), new(errors.Id, tab.Id)]);
+        var json = JsonSerializer.Deserialize<JsonElement>(pipeline.ToJson());
+        var response = await _client.PostAsJsonAsync("api/pipeline", new { pipeline = json, simple = false });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Equal("Errors", _settings.Current.Pipeline.Find(tab.Id).Title);
+        await Wait.Until(() => reception.Tabs.Count == 2, "the service uses it");
+        using (var udp = new UdpClient())
+        {
+            await udp.SendAsync(Encoding.UTF8.GetBytes("<11>Oct 11 22:14:15 h app: an error"), "127.0.0.1", _settings.Current.Udp());
+            await udp.SendAsync(Encoding.UTF8.GetBytes("<14>Oct 11 22:14:15 h app: an info"), "127.0.0.1", _settings.Current.Udp());
+        }
+
+        await Wait.Until(() => reception.Received == 2, "they arrive");
+        var tabs = (await GetAsync("tabs")).EnumerateArray().ToList();
+        Assert.Equal(["Messages", "Errors"], tabs.Select(t => t.GetProperty("title").GetString()));
+        Assert.Equal(1, tabs[1].GetProperty("last").GetInt64());
+        var traces = await GetAsync($"tabs/{tab.Id}?after=0&max=999999");
+        Assert.Equal("an error", Assert.Single(traces.GetProperty("traces").EnumerateArray()).GetProperty("message").GetString());
+        Assert.Empty((await GetAsync($"tabs/{tab.Id}?after=1")).GetProperty("traces").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("api/tabs/nothing")).StatusCode);
+        Assert.Equal(1, (await GetAsync("pipeline")).GetProperty("counts").GetProperty(tab.Id).GetInt64());
+
+        // What the service cannot use is refused, and nothing changes
+        var file = PipelineNode.Create(NodeKind.StoreInFile);
+        file.File.Folder = @"C:\Windows";
+        pipeline.Nodes.Add(file);
+        pipeline.Links.Add(new(errors.Id, file.Id));
+        response = await _client.PostAsJsonAsync("api/pipeline", new { pipeline = JsonSerializer.Deserialize<JsonElement>(pipeline.ToJson()), simple = false });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("own Files folder", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        Assert.DoesNotContain(_settings.Current.Pipeline.Nodes, n => n.Kind == NodeKind.StoreInFile);
+
+        response = await _client.PostAsJsonAsync("api/pipeline", new { simple = true });
+        Assert.True(response.IsSuccessStatusCode);
+        Assert.Equal("Simple", _settings.Current.Pipeline.Name);
+        await Wait.Until(() => reception.Tabs.Count == 1, "back to one tab");
     }
 }
 
@@ -271,16 +330,16 @@ public class ServiceInstallTests
     [Fact]
     public void AnUpdateKeepsHowLongTheTracesStay()
     {
-        var sent = new AppSettings { Storage = new StorageSettings { KeepDays = 9, ArchiveFolder = @"C:\Mine" } };
+        var sent = new AppSettings { Pipeline = Pipeline.Simple(1601, 1514, true, new StorageSettings { KeepDays = 9, ArchiveFolder = @"C:\Mine" }) };
         var stored = new AppSettings();
         Installer.Copy(new InstallRequest(), sent, stored, true);
-        Assert.Equal((9, ""), (stored.Storage.KeepDays, stored.Storage.ArchiveFolder)); // The folder of the application is not for the service
+        Assert.Equal((9, "", 1601), (stored.Limits().KeepDays, stored.Limits().ArchiveFolder, stored.Tcp())); // The folder of the application is not for the service
 
-        sent.Storage = new StorageSettings { KeepDays = 1 };
+        sent.Pipeline = Pipeline.Simple(storage: new StorageSettings { KeepDays = 1 });
         Installer.Copy(new InstallRequest { ArchiveFolder = @"C:\Logs" }, sent, stored, false);
-        Assert.Equal((9, @"C:\Logs"), (stored.Storage.KeepDays, stored.Storage.ArchiveFolder));
+        Assert.Equal((9, @"C:\Logs", 1601), (stored.Limits().KeepDays, stored.Limits().ArchiveFolder, stored.Tcp())); // An update keeps its pipeline
         Installer.Copy(new InstallRequest { KeepDays = 20, MaxSizeMb = 300 }, sent, stored, false);
-        Assert.Equal((20, 300, @"C:\Logs"), (stored.Storage.KeepDays, stored.Storage.MaxSizeMb, stored.Storage.ArchiveFolder));
+        Assert.Equal((20, 300, @"C:\Logs"), (stored.Limits().KeepDays, stored.Limits().MaxSizeMb, stored.Limits().ArchiveFolder));
     }
 
     [Fact]
@@ -290,7 +349,7 @@ public class ServiceInstallTests
         var s = request.Settings;
         Assert.Equal((7, 5000, @"C:\Logs"), (request.KeepDays, request.MaxSizeMb, request.ArchiveFolder));
         Assert.Null(Installer.FromArguments(["install"], () => "").KeepDays);
-        Assert.Equal((1601, 1514, 80, true, true), (s.TcpPort, s.UdpPort, s.Web.Port, s.Web.Remote, s.LocalOnly));
+        Assert.Equal((1601, 1514, 80, true, true), (s.Tcp(), s.Udp(), s.Web.Port, s.Web.Remote, s.In().LocalOnly));
         Assert.True(PasswordHash.Verify("a long password", s.Web.PasswordHash));
         Assert.Equal("", Installer.FromArguments(["install"], () => "").Settings.Web.PasswordHash);
 
@@ -308,9 +367,9 @@ public class ServiceInstallTests
         Assert.Contains(@"NT SERVICE\DilanSyslogService", create);
         Assert.Equal("config", Installer.ServiceCommands("s.exe", true).First()[0]);
 
-        Assert.False(Installer.NeedsFirewall(new AppSettings { LocalOnly = true }));
+        Assert.False(Installer.NeedsFirewall(new AppSettings { Pipeline = Pipeline.Simple(localOnly: true) }));
         Assert.True(Installer.NeedsFirewall(new AppSettings()));
-        Assert.True(Installer.NeedsFirewall(new AppSettings { LocalOnly = true, Web = new WebSettings { Remote = true } }));
+        Assert.True(Installer.NeedsFirewall(new AppSettings { Pipeline = Pipeline.Simple(localOnly: true), Web = new WebSettings { Remote = true } }));
         Assert.Contains("profile=private,domain", Installer.AddFirewallRule("s.exe"));
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using SyslogHmi.Models;
@@ -65,27 +66,30 @@ namespace SyslogHmi.ViewModels
         {
             Refresh();
             var app = _settings.Current;
+            // A new service starts with the ports of the first input and the limits of the local database. Its pipeline is changed later, connected to it
+            var input = app.CurrentPipeline().Nodes.FirstOrDefault(n => n.Kind == NodeKind.Input)?.Input ?? new InputOptions();
+            var storage = app.LocalStorage.Sanitized();
             if (!SettingsService.IsPort(Port)) { Status = "The port must be between 1 and 65535"; return; }
-            if (Port == app.TcpPort) { Status = "The web page and syslog over TCP cannot use the same port"; return; }
+            if (Port == input.TcpPort) { Status = "The web page and syslog over TCP cannot use the same port"; return; }
             if (Password.Length == 0 && !IsInstalled) { Status = "Write a password for the web page"; return; }
             if (Password.Length is > 0 and < PasswordHash.MinLength) { Status = $"The password needs at least {PasswordHash.MinLength} characters"; return; }
             if (_service.Obstacle is { } obstacle) { Status = obstacle; return; }
 
-            var firewall = Remote || !app.LocalOnly ? "\n- The Windows firewall will let it receive connections in private and domain networks." : "";
-            var space = !IsInstalled && !app.Storage.HasLimit
-                ? "\n- Nothing limits the space of its traces: they will be kept for ever. You can choose days or a size in Old traces, here before installing it or later in its web page." : "";
+            var firewall = Remote || !input.LocalOnly ? "\n- The Windows firewall will let it receive connections in private and domain networks." : "";
+            var space = !IsInstalled && !storage.HasLimit
+                ? "\n- Nothing limits the space of its traces: they will be kept for ever. You can choose days or a size in the Store in DB box, here before installing it or later in its pipeline." : "";
             if (!_dialogs.Confirm("Windows service",
-                    $"The service will start with Windows and receive on TCP {app.TcpPort} and UDP {app.UdpPort}, also with this application closed.\n" +
+                    $"The service will start with Windows and receive on TCP {input.TcpPort} and UDP {input.UdpPort}, also with this application closed.\n" +
                     $"\n- This application will stop listening: only one of them can use the ports.\n- The service has its own traces, apart from the ones here.{firewall}{space}\n\nContinue?")) return;
 
             // In the folder the user chose for the old traces, each one has its own files
-            var folder = !IsInstalled && app.Storage.ArchiveFolder.Length > 0 ? System.IO.Path.Combine(app.Storage.ArchiveFolder, "Service") : null;
+            var folder = !IsInstalled && storage.ArchiveFolder.Length > 0 ? System.IO.Path.Combine(storage.ArchiveFolder, "Service") : null;
+            storage.ArchiveFolder = string.Empty;
             var request = new InstallRequest
             {
                 Settings = new AppSettings
                 {
-                    TcpPort = app.TcpPort, UdpPort = app.UdpPort, LocalOnly = app.LocalOnly,
-                    Storage = app.Storage.Sanitized(), // Only for a new service
+                    Pipeline = Pipeline.Simple(input.TcpPort, input.UdpPort, input.LocalOnly, storage), // Only for a new service
                     Web = new WebSettings { Port = Port, Remote = Remote }
                 },
                 ArchiveFolder = folder,

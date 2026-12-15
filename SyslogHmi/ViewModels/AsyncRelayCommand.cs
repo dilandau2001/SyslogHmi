@@ -30,7 +30,10 @@ namespace SyslogHmi.ViewModels
             return !_isExecuting && _canExecute();
         }
 
-        public async void Execute(object parameter)
+        public async void Execute(object parameter) => await ExecuteAsync(parameter);
+
+        /// <summary>The same as <see cref="Execute"/>, for who has to wait until it ends.</summary>
+        public async Task ExecuteAsync(object parameter)
         {
             if (!CanExecute(parameter))
                 return;

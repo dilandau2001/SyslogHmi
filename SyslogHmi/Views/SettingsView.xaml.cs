@@ -11,7 +11,7 @@ namespace SyslogHmi.Views
 
         public SettingsView() => InitializeComponent();
 
-        private async void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (Root.DataContext is not SettingsViewModel viewModel) return;
             if (_viewModel == null)
@@ -25,7 +25,6 @@ namespace SyslogHmi.Views
             }
 
             if (IsVisible) viewModel.Service.Refresh();
-            if (IsVisible) await viewModel.RefreshUsageAsync();
         }
 
         // A PasswordBox cannot be bound: the key goes one way, and the box is emptied once it is stored

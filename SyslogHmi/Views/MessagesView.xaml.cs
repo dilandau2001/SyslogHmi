@@ -95,7 +95,7 @@ namespace SyslogHmi.Views
                 _traces.SelectedMoved -= OnSelectedMoved;
             }
 
-            _traces = (DataContext as MainViewModel)?.Traces ?? (DataContext as SqlAnalysisViewModel)?.Traces;
+            _traces = (DataContext as TraceTabViewModel)?.Traces ?? (DataContext as MainViewModel)?.Traces ?? (DataContext as SqlAnalysisViewModel)?.Traces;
             if (_traces != null)
             {
                 _traces.PropertyChanged += OnTracesChanged;
@@ -103,8 +103,8 @@ namespace SyslogHmi.Views
                 _traces.SelectedMoved += OnSelectedMoved;
             }
 
-            Actions.DataContext = DataContext as MainViewModel; // Only the Messages tab has these buttons
-            Actions.Visibility = DataContext is MainViewModel ? Visibility.Visible : Visibility.Collapsed;
+            Actions.DataContext = DataContext is TraceTabViewModel or MainViewModel ? DataContext : null; // Only the Messages tab has these buttons
+            Actions.Visibility = Actions.DataContext != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // Without this, the click that closes the list on its own button opens it again

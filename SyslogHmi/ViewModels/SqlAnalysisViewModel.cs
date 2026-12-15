@@ -39,6 +39,9 @@ namespace SyslogHmi.ViewModels
             Traces = new TraceListViewModel(FilterViewModel, colorRules, () => MaxRows, false);
         }
 
+        /// <summary>The SQL of the database the queries go to.</summary>
+        public string Dialect { get; set => SetProperty(ref field, value); } = "SQLite";
+
         /// <summary>The result, when it is a list of traces.</summary>
         public TraceListViewModel Traces { get; }
 

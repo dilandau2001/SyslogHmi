@@ -13,52 +13,29 @@ using SyslogHmi.Services;
 
 namespace SyslogHmi.ViewModels
 {
-    /// <summary>The Settings tab. Nothing changes until Save.</summary>
+    /// <summary>The Settings tab: the AI model, the reception and the Windows service. Nothing changes until Save.</summary>
     public sealed class SettingsViewModel : ViewModelBase
     {
         private readonly SettingsService _settings;
-        private readonly ITraceStore _database;
-        private readonly IDialogService _dialogs;
 
-        public SettingsViewModel(SettingsService settings, ITraceStore database, IDialogService dialogs, IServiceManager service = null, RetentionService retention = null)
+        public SettingsViewModel(SettingsService settings, IDialogService dialogs, IServiceManager service = null)
         {
-            Storage = new StorageViewModel(settings, database, dialogs, retention ?? (database is DatabaseService own ? new RetentionService(own) : null));
             Service = new ServiceViewModel(settings, service ?? new ServiceManager(), dialogs);
             settings.Changed += (_, _) => StartListeningOnLaunch = settings.Current.StartListeningOnLaunch; // The service turns it off
             _settings = settings;
-            _database = database;
-            _dialogs = dialogs;
-            SaveCommand = new AsyncRelayCommand(SaveAsync);
+            SaveCommand = new RelayCommand(_ => Save());
             RevertCommand = new RelayCommand(_ => { Load(); Status = "Changes discarded"; });
             TestConnectionCommand = new AsyncRelayCommand(TestConnectionAsync);
             ClearKeyCommand = new RelayCommand(_ => { HasStoredKey = false; ApiKey = string.Empty; }, _ => HasStoredKey);
             OpenDataFolderCommand = new RelayCommand(_ => OpenDataFolder());
-            RefreshUsageCommand = new AsyncRelayCommand(RefreshUsageAsync);
-            DeleteAllCommand = new AsyncRelayCommand(DeleteAllAsync, () => _database is not CurrentStore { IsLocal: false });
-            DeleteImportedCommand = new AsyncRelayCommand(DeleteImportedAsync);
             Load();
         }
-
-        /// <summary>The user deleted the imported traces.</summary>
-        public event EventHandler ImportedDeleted;
-
-        /// <summary>The user deleted every stored trace.</summary>
-        public event EventHandler StoredMessagesDeleted;
 
         /// <summary>The Windows service and its web page.</summary>
         public ServiceViewModel Service { get; }
 
         // Reception
-        public bool LocalOnly { get; set => SetProperty(ref field, value); }
         public bool StartListeningOnLaunch { get; set => SetProperty(ref field, value); }
-
-        // Storage
-        public int MaxVisibleMessages { get; set => SetProperty(ref field, value); }
-
-        /// <summary>How long the traces stay.</summary>
-        public StorageViewModel Storage { get; }
-
-        public string Usage { get; private set => SetProperty(ref field, value); } = string.Empty;
 
         // Model
         public string BaseUrl
@@ -97,17 +74,11 @@ namespace SyslogHmi.ViewModels
         public ICommand TestConnectionCommand { get; }
         public ICommand ClearKeyCommand { get; }
         public ICommand OpenDataFolderCommand { get; }
-        public ICommand RefreshUsageCommand { get; }
-        public ICommand DeleteAllCommand { get; }
-        public ICommand DeleteImportedCommand { get; }
 
         private void Load()
         {
             var s = _settings.Current;
-            LocalOnly = s.LocalOnly;
             StartListeningOnLaunch = s.StartListeningOnLaunch;
-            MaxVisibleMessages = s.MaxVisibleMessages;
-            Storage.Load();
             BaseUrl = s.Ai.BaseUrl;
             Model = s.Ai.Model;
             Temperature = s.Ai.Temperature;
@@ -117,7 +88,7 @@ namespace SyslogHmi.ViewModels
             ApiKey = string.Empty;
         }
 
-        private async Task SaveAsync()
+        private void Save()
         {
             string url;
             try { url = ChatClient.NormalizeUrl(BaseUrl); }
@@ -128,16 +99,7 @@ namespace SyslogHmi.ViewModels
             }
 
             var s = _settings.Current;
-            if (!Storage.Confirm(out var problem))
-            {
-                Status = problem;
-                return;
-            }
-
-            s.LocalOnly = LocalOnly;
             s.StartListeningOnLaunch = StartListeningOnLaunch;
-            s.MaxVisibleMessages = MaxVisibleMessages;
-            Storage.TakeTo(s);
 
             // A stored key only goes to the server it was written for
             var sameServer = SameServer(url, s.Ai.BaseUrl);
@@ -155,14 +117,7 @@ namespace SyslogHmi.ViewModels
 
             try
             {
-                var refused = await Storage.SendAsync();
                 _settings.Apply();
-                if (refused.Length > 0)
-                {
-                    Status = refused;
-                    return;
-                }
-
                 Load(); // Shows the values as they were stored
                 Status = keyForgotten ? "Saved. The server changed, so its API key has to be written again if it needs one" : "Saved";
             }
@@ -199,54 +154,6 @@ namespace SyslogHmi.ViewModels
             {
                 ConnectionStatus = ex.Message;
             }
-        }
-
-        public async Task RefreshUsageAsync()
-        {
-            try
-            {
-                var (count, size) = await Task.Run(() => (_database.GetTotalMessageCount(), _database.GetSizeOnDisk()));
-                Usage = $"{count:N0} traces stored in {_database.Place}, {size / 1024.0 / 1024.0:N1} MB on disk";
-            }
-            catch (Exception ex)
-            {
-                Usage = $"Could not read the traces of {_database.Place}: {ex.Message}";
-            }
-
-            await Storage.RefreshAsync();
-        }
-
-        private async Task DeleteAllAsync()
-        {
-            if (!_dialogs.Confirm("Delete all the stored traces", "Every trace in the database will be deleted. This cannot be undone.\n\nDelete them?")) return;
-            try
-            {
-                await Task.Run(_database.DeleteAllMessages);
-                Status = "All the stored traces were deleted";
-                StoredMessagesDeleted?.Invoke(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                Status = $"Could not delete the traces: {ex.Message}";
-            }
-
-            await RefreshUsageAsync();
-        }
-
-        private async Task DeleteImportedAsync()
-        {
-            if (!_dialogs.Confirm("Delete the imported traces", $"The traces imported from CSV files in {_database.Place} will be deleted. The received ones stay.\n\nDelete them?")) return;
-            try
-            {
-                Status = $"{await Task.Run(() => _database.DeleteImported()):N0} imported traces were deleted";
-                ImportedDeleted?.Invoke(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-            {
-                Status = $"Could not delete the traces: {ex.Message}";
-            }
-
-            await RefreshUsageAsync();
         }
 
         private void OpenDataFolder()

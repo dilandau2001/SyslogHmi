@@ -709,6 +709,8 @@ namespace SyslogHmi.Services
         /// with the time zone added twice.
         /// </summary>
         private static DateTime ParseUtc(object value) =>
+            value is DateTime time ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : // From a server, which keeps them in UTC
+            value is DateTimeOffset offset ? offset.UtcDateTime :
             DateTime.TryParseExact(value as string, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var exact) && exact.Kind == DateTimeKind.Utc ? exact : // The usual one, and faster
             DateTime.TryParse(value?.ToString(), CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date) ? date : DateTime.UnixEpoch;

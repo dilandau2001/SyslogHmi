@@ -7,7 +7,7 @@
         <Border DockPanel.Dock="Top" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="16,12">
             <StackPanel>
                 <TextBox Text="{Binding QueryText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AcceptsReturn="True" AcceptsTab="True" MinHeight="64" MaxHeight="220"
-                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="13" AutomationProperties.Name="SQL query" ToolTip="One SELECT query of SQLite over the table SyslogMessages. It can only read. The dates are UTC text like 2026-01-31T18:05:00Z. F5 or Ctrl+Enter runs it">
+                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontFamily="Consolas" FontSize="13" AutomationProperties.Name="SQL query" ToolTip="One SELECT query, in the SQL of the database chosen above. In the local one, the table is SyslogMessages and the dates are UTC text like 2026-01-31T18:05:00Z. It can only read. F5 or Ctrl+Enter runs it">
                     <TextBox.InputBindings>
                         <KeyBinding Key="F5" Command="{Binding ExecuteQueryCommand}"/>
                         <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding ExecuteQueryCommand}"/>

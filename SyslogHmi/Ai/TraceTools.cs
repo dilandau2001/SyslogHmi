@@ -19,8 +19,21 @@ namespace SyslogHmi.Ai
         private const int MaxRows = 200;
         private const int MaxCell = 600;
 
-        /// <summary>The tools, in the format of the API.</summary>
-        public static JsonArray Definitions() =>
+        /// <summary>The source is SQLite, with all the tools; another database only has query_traces, in its own SQL.</summary>
+        public bool IsSqlite => (database as QuerySource)?.IsSqlite ?? true;
+
+        public string Dialect => (database as QuerySource)?.Dialect ?? "SQLite";
+        public string Table => (database as QuerySource)?.Table ?? "SyslogMessages";
+
+        /// <summary>The tools for the source in use, in the format of the API.</summary>
+        public JsonArray Definitions() => IsSqlite ? Definitions(null) :
+        [
+            Tool("query_traces", $"Runs one read-only {Dialect} SELECT on the table {Table}. Use it to count, group, compare and find traces. At most {MaxRows} rows come back, so aggregate instead of listing.", "sql",
+                ("sql", "string", "The SELECT statement"))
+        ];
+
+        /// <summary>All the tools, for the SQLite databases.</summary>
+        public static JsonArray Definitions(object _ = null) =>
         [
             Tool("trace_overview", "Summary of the stored traces: how many, first and last date, count by severity, and the hosts and applications with most traces. Start here when the question is general.", null),
             Tool("search_traces", "Finds traces, newest first. Use it for simple searches; every filter is optional.", null,
@@ -47,6 +60,7 @@ namespace SyslogHmi.Ai
                 var input = string.IsNullOrWhiteSpace(arguments) ? new JsonObject() : JsonNode.Parse(arguments) as JsonObject;
                 if (input == null) return ("Error: the arguments must be a JSON object.", null);
                 var maxCell = MaxCell;
+                if (!IsSqlite && name != "query_traces") return ($"Error: with {Dialect} only query_traces can be used.", null);
                 switch (name)
                 {
                     case "trace_overview":

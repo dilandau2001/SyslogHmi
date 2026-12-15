@@ -28,7 +28,7 @@ public class SettingsServiceTests
     public void DamagedFileIsKeptAsideAndDefaultsAreUsed()
     {
         File.WriteAllText(_path, "{ nope");
-        Assert.Equal(514, new SettingsService(_path).Current.UdpPort);
+        Assert.Equal(514, new SettingsService(_path).Current.Udp());
         Assert.True(File.Exists(_path + ".bad"));
     }
 
@@ -37,7 +37,8 @@ public class SettingsServiceTests
     {
         File.WriteAllText(_path, """{"TcpPort":99999,"MaxVisibleMessages":-1,"Storage":{"KeepDays":-5,"ArchiveFolder":null},"Ai":null,"Filter":null,"Columns":null,"Window":null}""");
         var s = new SettingsService(_path).Current;
-        Assert.Equal((601, 1000, 0), (s.TcpPort, s.MaxVisibleMessages, s.Storage.KeepDays));
+        Assert.Equal((601, 1000, 0), (s.Tcp(), s.CurrentPipeline().Find("messages").Tab.Keep, s.Limits().KeepDays)); // Old settings go to the pipeline
+        Assert.Null(s.TcpPort);
         Assert.NotNull(s.Ai);
         Assert.NotNull(s.Filter.Facilities);
     }

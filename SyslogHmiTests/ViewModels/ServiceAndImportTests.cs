@@ -38,7 +38,7 @@ public class ServiceAndImportTests : DatabaseTest
     public async Task InstallsUpdatesAndRemovesTheService()
     {
         _settings.Current.StartListeningOnLaunch = true;
-        _settings.Current.Storage = new StorageSettings { KeepDays = 9, ArchiveFolder = @"C:\Mine" };
+        _settings.Current.Pipeline = Pipeline.Simple(TestEnvironment.FreePort(), 514, true, new StorageSettings { KeepDays = 9, ArchiveFolder = @"C:\Mine" });
         var main = Main();
         var view = main.SettingsViewModel.Service;
         Assert.Equal(("Not installed", "Install service"), (view.StateText, view.InstallText));
@@ -56,7 +56,7 @@ public class ServiceAndImportTests : DatabaseTest
         view.Password = "long enough 1";
         view.Port = 0;
         await Expect("between 1 and 65535");
-        view.Port = _settings.Current.TcpPort;
+        view.Port = _settings.Current.Tcp();
         await Expect("same port");
         view.Port = 9000;
         _service.Obstacle = "no runtime";
@@ -67,11 +67,12 @@ public class ServiceAndImportTests : DatabaseTest
         Assert.True(main.SettingsViewModel.StartListeningOnLaunch); // Nothing changes if it was not installed
         _service.Result = (true, "done");
         view.Remote = true;
-        main.SelectedUdpPort = 5514; // The one on screen, without closing the application
+        _settings.Current.In().UdpPort = 5514; // The first input of the live pipeline
         await Expect("done");
 
         var request = _service.Requests[^1].Settings;
-        Assert.Equal((9000, true, 9, 5514), (request.Web.Port, request.Web.Remote, request.Storage.KeepDays, request.UdpPort));
+        Assert.Equal((9000, true, 9, 5514, true), (request.Web.Port, request.Web.Remote, request.Limits().KeepDays, request.Udp(), request.In().LocalOnly));
+        Assert.Equal("", request.Limits().ArchiveFolder); // Its folder comes apart
         Assert.Equal(@"C:\Mine\Service", _service.Requests[^1].ArchiveFolder);
         Assert.True(PasswordHash.Verify("long enough 1", request.Web.PasswordHash));
         Assert.Equal(("", "Installed and running", "Update service"), (view.Password, view.StateText, view.InstallText));
@@ -94,7 +95,7 @@ public class ServiceAndImportTests : DatabaseTest
     {
         using var busy = new TcpListener(IPAddress.Loopback, 0);
         busy.Start();
-        (_settings.Current.TcpPort, _settings.Current.LocalOnly) = (((IPEndPoint)busy.LocalEndpoint).Port, true);
+        _settings.Current.Ports(((IPEndPoint)busy.LocalEndpoint).Port, TestEnvironment.FreePort());
         var main = Main();
         main.StartListeningCommand.Execute(null);
         Assert.Contains("Could not open TCP port", main.StatusMessage);
@@ -126,9 +127,9 @@ public class ServiceAndImportTests : DatabaseTest
         main.ImportCommand.Execute(null);
         await Wait.Until(() => main.StatusMessage.Contains("Nothing was imported"), "the problem is told");
 
-        main.SettingsViewModel.DeleteImportedCommand.Execute(null);
+        main.LocalDatabase.DeleteImportedCommand.Execute(null);
         await Wait.Until(() => main.Messages.Count == 1, "the list is loaded again");
-        Assert.Contains("1 imported traces", main.SettingsViewModel.Status);
+        Assert.Contains("1 imported traces", main.LocalDatabase.Status);
         main.Shutdown();
     }
 }

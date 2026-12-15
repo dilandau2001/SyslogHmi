@@ -54,6 +54,14 @@ namespace SyslogHmi.Services
             else WriteRows(writer, Headers, messages.Select(Values), format);
         }
 
+        /// <summary>One trace in a file that is being written: the header of a CSV only goes in a new file.</summary>
+        internal static void WriteOne(TextWriter writer, SyslogMessage message, ExportFormat format, bool header)
+        {
+            if (format == ExportFormat.Csv && header) writer.WriteLine(string.Join(",", Headers.Select(c => Field(c, ","))));
+            if (format == ExportFormat.Csv) writer.WriteLine(string.Join(",", Values(message).Select(v => Field(v, ","))));
+            else Write([message], writer, format);
+        }
+
         /// <summary>Writes to a temporary file first: a failed export never replaces a good file with half of one.</summary>
         private static void WriteFile(string path, Action<TextWriter> write)
         {

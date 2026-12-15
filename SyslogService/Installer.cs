@@ -64,7 +64,7 @@ public static class Installer
         ProtectData();
 
         Copy(request, settings, stored.Current, isNew);
-        if (stored.Current.Storage.ArchiveFolder is { Length: > 0 } archives) LetServiceWrite(archives);
+        if (stored.Current.LocalStorage.ArchiveFolder is { Length: > 0 } archives) LetServiceWrite(archives);
         stored.Save();
         if (request.RulesFrom != null && File.Exists(request.RulesFrom)) CopyRules(request.RulesFrom, Path.Combine(ServiceInfo.DataDirectory, "syslog_messages.db"));
 
@@ -108,12 +108,17 @@ public static class Installer
     /// <summary>Only what the service uses: the rest of the settings belong to the application.</summary>
     internal static void Copy(InstallRequest request, AppSettings from, AppSettings to, bool isNew)
     {
-        (to.TcpPort, to.UdpPort, to.LocalOnly) = (from.TcpPort, from.UdpPort, from.LocalOnly);
-        if (isNew) to.Storage = from.Storage;
-        to.Storage.KeepDays = request.KeepDays ?? to.Storage.KeepDays;
-        to.Storage.MaxSizeMb = request.MaxSizeMb ?? to.Storage.MaxSizeMb;
-        to.Storage.ArchiveFolder = request.ArchiveFolder ?? (isNew ? "" : to.Storage.ArchiveFolder);
-        to.Storage = to.Storage.Sanitized();
+        // A new service starts with the pipeline it is given; later it is changed from the application connected to it
+        if (isNew) to.Pipeline = from.CurrentPipeline().Clone();
+        if (to.CurrentPipeline().LocalDatabase?.Database is { } local)
+        {
+            var storage = local.Storage;
+            storage.KeepDays = request.KeepDays ?? storage.KeepDays;
+            storage.MaxSizeMb = request.MaxSizeMb ?? storage.MaxSizeMb;
+            storage.ArchiveFolder = request.ArchiveFolder ?? (isNew ? "" : storage.ArchiveFolder);
+            local.Storage = storage.Sanitized();
+        }
+
         to.Web = from.Web;
     }
 
@@ -141,7 +146,8 @@ public static class Installer
     }
 
     /// <summary>Windows does not ask to open the firewall for a service, so the installer does it, but only if something comes from outside.</summary>
-    internal static bool NeedsFirewall(AppSettings settings) => !settings.LocalOnly || settings.Web.Remote;
+    internal static bool NeedsFirewall(AppSettings settings) =>
+        settings.CurrentPipeline().Nodes.Any(n => n.Kind == NodeKind.Input && !n.Input.LocalOnly) || settings.Web.Remote;
 
     /// <summary>Not in public networks, such as the one of a hotel.</summary>
     internal static string[] AddFirewallRule(string executable) =>
@@ -234,8 +240,9 @@ public static class Installer
             TcpPort = Number("--tcp", 601), UdpPort = Number("--udp", 514), LocalOnly = args.Contains("--local-only"),
             Web = new WebSettings { Port = Number("--web-port", WebSettings.DefaultPort), Remote = args.Contains("--remote") }
         };
-        foreach (var port in new[] { settings.TcpPort, settings.UdpPort, settings.Web.Port })
+        foreach (var port in new[] { settings.TcpPort.Value, settings.UdpPort.Value, settings.Web.Port })
             if (!SettingsService.IsPort(port)) throw new InvalidOperationException("The ports must be between 1 and 65535.");
+        SettingsService.Sanitize(settings); // Its pipeline: those ports, to a tab and to the database
 
         var password = askPassword();
         if (password.Length is > 0 and < PasswordHash.MinLength) throw new InvalidOperationException($"The password needs at least {PasswordHash.MinLength} characters.");

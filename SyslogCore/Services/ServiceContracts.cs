@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -16,7 +17,20 @@ public sealed record QueryAnswer(string[] Columns, JsonElement[][] Rows, bool Tr
 
 /// <param name="Received">Traces received since the service started.</param>
 /// <param name="Rules">Changes when the color rules do.</param>
-public sealed record ServiceStatus(bool Listening, string Problem, long Received, long Stored, long Size, long Rules, int Tcp, int Udp, bool LocalOnly, string Version);
+/// <param name="Ports">Ports of all the inputs of its pipeline, in words.</param>
+public sealed record ServiceStatus(bool Listening, string Problem, long Received, long Stored, long Size, long Rules, int Tcp, int Udp, bool LocalOnly, string Version, string Ports = "");
+
+/// <summary>The pipeline of a service. Simple: the one of its ports, to the database and one tab.</summary>
+/// <param name="Counts">Traces that went into each box since the service started, by its id.</param>
+/// <param name="FilesFolder">Where the boxes that store in files write.</param>
+public sealed record PipelineState(Pipeline Pipeline, bool Simple, Dictionary<string, long> Counts, string Problem, string FilesFolder);
+
+/// <summary>A Show in tab of a service, and the number of its last trace.</summary>
+/// <param name="Epoch">Changes when its numbers start again.</param>
+public sealed record TabInfo(string Id, string Title, long Last, string Epoch = "");
+
+/// <summary>The traces of a tab after a number, newest first.</summary>
+public sealed record TabTraces(long Last, TraceDto[] Traces);
 
 /// <summary>A trace as the page receives it, with the colors of its rule.</summary>
 public sealed record TraceDto(long Id, DateTime Timestamp, DateTime Received, string Host, string App, int Pid, string MessageId, string Severity,
@@ -24,6 +38,19 @@ public sealed record TraceDto(long Id, DateTime Timestamp, DateTime Received, st
 {
     public static TraceDto From(SyslogMessage m) => new(m.Id, m.Timestamp, m.ReceivedTime, m.Hostname, m.AppName, m.ProcessId, m.MessageId,
         m.SeverityName, m.FacilityName, m.Message, m.FullMessage, m.Source, RuleDto.ToCss(m.BackgroundColor), RuleDto.ToCss(m.ForegroundColor), m.IsBold, m.IsItalic);
+
+    public SyslogMessage ToMessage()
+    {
+        var message = new SyslogMessage
+        {
+            Id = Id, Timestamp = Timestamp, ReceivedTime = Received, Hostname = Host ?? "", AppName = App ?? "", ProcessId = Pid, MessageId = MessageId ?? "",
+            Severity = Enum.TryParse<SyslogSeverity>(Severity, out var severity) ? severity : default,
+            Facility = Enum.TryParse<SyslogFacility>(Facility, out var facility) ? facility : default,
+            Message = Message ?? "", FullMessage = Original ?? "", Source = Source ?? ""
+        };
+        message.Compact();
+        return message;
+    }
 }
 
 public sealed record ConditionDto(string Property, ComparisonType Comparison, string[] Values, bool CaseSensitive);

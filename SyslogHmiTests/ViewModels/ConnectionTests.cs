@@ -25,7 +25,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     public Task InitializeAsync()
     {
         var s = _serviceSettings.Current;
-        (s.TcpPort, s.UdpPort, s.LocalOnly) = (TestEnvironment.FreePort(), TestEnvironment.FreePort(), true);
+        s.Ports(TestEnvironment.FreePort(), TestEnvironment.FreePort());
         s.Web = new WebSettings { Port = TestEnvironment.FreePort(), PasswordHash = PasswordHash.Create(Password) };
         Database.SaveMessagesBulk([Trace("own")]);
         Database.SaveColorRule(Rule("own rule"));
@@ -164,7 +164,8 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     [Fact]
     public async Task WindowShowsTheServiceAndGoesBack()
     {
-        (_settings.Current.TcpPort, _settings.Current.UdpPort, _settings.Current.LocalOnly, _settings.Current.StartListeningOnLaunch) = (TestEnvironment.FreePort(), TestEnvironment.FreePort(), true, true);
+        _settings.Current.Ports(TestEnvironment.FreePort(), TestEnvironment.FreePort());
+        _settings.Current.StartListeningOnLaunch = true;
         var main = Main();
         await main.InitializeAsync();
         Assert.True(main.IsListening);
@@ -184,27 +185,29 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
         Assert.Equal(["it's second", "first"], main.Messages.Select(m => m.Message));
         Assert.Equal("service rule", Assert.Single(main.ColorRuleViewModel.ColorRules).Name);
         Assert.Equal("#FF0000", main.Traces.Rows[1].Trace.BackgroundColor);
-        await Wait.Until(() => main.SettingsViewModel.Usage.Contains("the service at"), "the settings say whose traces they are");
-        Assert.False(main.SettingsViewModel.DeleteAllCommand.CanExecute(null));
+        await Wait.Until(() => !main.LocalDatabase.IsLocal && main.LocalDatabase.Summary.Contains("traces"), "the local database is the one of the service: " + main.LocalDatabase.Summary);
+        Assert.False(main.LocalDatabase.DeleteAllCommand.CanExecute(null));
+        Assert.False(main.LocalDatabase.OpenDataFolderCommand.CanExecute(null));
         Assert.Equal("", main.ConnectionViewModel.Password);
         Assert.DoesNotContain(Password, File.ReadAllText(_settings.Path));
 
-        // How long the traces stay is the one of the service
-        var storage = main.SettingsViewModel.Storage;
-        await Wait.Until(() => storage is { IsLocal: false, IsReady: true }, "the values of the service arrive");
-        Assert.False(storage.ChooseFolderCommand.CanExecute(null));
-        Assert.Contains("the service at", storage.Title);
-        storage.KeepDays = 400;
-        main.SettingsViewModel.SaveCommand.Execute(null);
-        await Wait.Until(() => main.SettingsViewModel.Status == "Saved", "they are saved: " + main.SettingsViewModel.Status);
-        Assert.Equal((400, 0), (_serviceSettings.Current.Storage.KeepDays, _settings.Current.Storage.KeepDays));
-        storage.CleanNowCommand.Execute(null);
-        await Wait.Until(() => storage.Summary.Contains("Last cleaning"), "it cleans");
+        // How long the traces stay is the one of the Store in DB box of the service
+        var editor = main.PipelineViewModel;
+        await Wait.Until(() => editor.IsReady && !editor.IsLocal, "the pipeline of the service arrives: " + editor.Status);
+        editor.SelectedNode = editor.Nodes.Single(n => n.IsStore);
+        Assert.True(editor.ShowsLocalDatabase);
+        Assert.False(editor.ChooseArchiveFolderCommand.CanExecute(null));
+        editor.SelectedNode.KeepDays = 400;
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.Contains("400 days", _dialogs.Questions[^1]);
+        Assert.Equal((400, 0), (_serviceSettings.Current.Limits().KeepDays, _settings.Current.Limits().KeepDays));
+        main.LocalDatabase.CleanNowCommand.Execute(null);
+        await Wait.Until(() => main.LocalDatabase.Summary.Contains("Last cleaning"), "it cleans: " + main.LocalDatabase.Summary);
 
         // Live
         var reception = _service.Services.GetRequiredService<Reception>();
         await Wait.Until(() => reception.IsListening, "the service listens");
-        using (var udp = new UdpClient()) await udp.SendAsync(Encoding.UTF8.GetBytes("<11>Oct 11 22:14:15 web1 app: live"), "127.0.0.1", _serviceSettings.Current.UdpPort);
+        using (var udp = new UdpClient()) await udp.SendAsync(Encoding.UTF8.GetBytes("<11>Oct 11 22:14:15 web1 app: live"), "127.0.0.1", _serviceSettings.Current.Udp());
         await Until(main, () => main.Messages.Count == 3, "the new trace arrives");
         Assert.Equal(("live", "#FF0000"), (main.FilteredMessages[0].Message, main.Traces.Rows[0].Trace.BackgroundColor));
 
@@ -231,7 +234,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
         // Nothing of the service is left here
         main.ConnectionViewModel.DisconnectCommand.Execute(null);
         await Wait.Until(() => main.Messages.Count == 1, "the own traces are back");
-        await Wait.Until(() => storage is { IsLocal: true, KeepDays: 0 }, "the own values are back");
+        await Wait.Until(() => main.LocalDatabase.IsLocal && editor.IsLocal && editor.Nodes.Single(n => n.IsStore).KeepDays == 0, "the own values are back");
         Assert.Equal("own", main.Messages[0].Message);
         Assert.Equal("own rule", Assert.Single(main.ColorRuleViewModel.ColorRules).Name);
         Assert.Null(main.SqlAnalysisViewModel.Table);
@@ -316,6 +319,74 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
         await main.InitializeAsync();
         await Until(main, () => main.ConnectionViewModel.IsOpen, "the panel opens");
         Assert.Contains("Write the password", main.ConnectionViewModel.Status);
+        main.Shutdown();
+    }
+
+    /// <summary>The window changes the pipeline of the service, which the service checks again: whoever has the password can use the page.</summary>
+    [Fact]
+    public async Task TheWindowEditsThePipelineOfTheService()
+    {
+        var main = Main();
+        await ConnectAsync(main);
+        var editor = main.PipelineViewModel;
+        await Wait.Until(() => editor.IsReady && !editor.IsLocal, "the pipeline of the service arrives: " + editor.Status);
+        Assert.Equal("Simple", editor.Name);
+        Assert.Contains("the service at", editor.Title);
+        Assert.Contains("own Files folder", editor.FilesHint);
+        Assert.False(editor.ChooseFolderCommand.CanExecute(null));
+        Assert.Equal(_serviceSettings.Current.Udp(), editor.Nodes.Single(n => n.IsInput).InputUdp);
+
+        var input = editor.Nodes.Single(n => n.IsInput);
+        var errors = editor.AddNode(NodeKind.Filter, 200, 300);
+        errors.FilterMenu.First(f => f.Name == "Severity").Command.Execute(null);
+        errors.Filters[0].Options.Single(o => o.Name == "Error").IsChecked = true;
+        var tab = editor.AddNode(NodeKind.ShowInTab, 400, 300);
+        tab.Title = "Errors";
+        var file = editor.AddNode(NodeKind.StoreInFile, 400, 400);
+        file.FileFolder = @"C:\Elsewhere";
+        Assert.True(editor.Connect(input, errors) && editor.Connect(errors, tab) && editor.Connect(errors, file));
+        Assert.Contains(editor.Problems, p => p.Contains("own Files folder"));
+        var folder = "pipeline-" + Guid.NewGuid().ToString("N");
+        file.FileFolder = folder;
+        Assert.Empty(editor.Problems);
+        editor.Name = "Errors apart";
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.Equal("Applied: it is in use now", editor.Status);
+        Assert.Contains("event log", _dialogs.Questions[^1]);
+        Assert.Equal("Errors apart", _serviceSettings.Current.Pipeline.Name);
+        Assert.Equal("Simple", _settings.Current.Pipeline.Name); // The own one does not change
+
+        // The new tab starts with the stored errors, and receives the new ones
+        var reception = _service.Services.GetRequiredService<Reception>();
+        await Wait.Until(() => reception.IsListening && reception.Tabs.Count == 2, "the service uses it");
+        await Until(main, () => main.TraceTabs.Count == 2 && main.TraceTabs[1].Messages.Count == 1, "the window shows the new tab");
+        Assert.Equal(["Messages", "Errors"], main.TraceTabs.Select(t => t.Title));
+        Assert.Equal("first", main.TraceTabs[1].Messages[0].Message);
+        using (var udp = new UdpClient()) await udp.SendAsync(Encoding.UTF8.GetBytes("<11>Oct 11 22:14:15 web1 app: live error"), "127.0.0.1", _serviceSettings.Current.Udp());
+        await Until(main, () => main.TraceTabs[1].Messages.Count == 2 && main.Messages.Count == 3, "the error arrives at both tabs");
+        await editor.RefreshCountsAsync();
+        Assert.Equal("1 traces", editor.Nodes.Single(n => n.IsFile).CountText);
+        var written = Path.Combine(Reception.FilesFolder, folder);
+        await Wait.Until(() => Directory.Exists(written) && Directory.GetFiles(written).Length == 1, "the service writes the file");
+
+        // The service checks it again, whoever sends it
+        using var client = Client();
+        client.Connect();
+        var bad = client.GetPipeline().Pipeline;
+        bad.Nodes.Single(n => n.Kind == NodeKind.StoreInFile).File.Folder = @"..\..\Windows";
+        Assert.Contains("own Files folder", Assert.Throws<ServiceException>(() => client.SavePipeline(bad)).Message);
+
+        // An import is shown in the tabs too, as in the application
+        var csv = TestEnvironment.NewPath(".csv");
+        File.WriteAllText(csv, "Timestamp,Severity,Hostname,Message\n2026-01-01T00:00:00Z,Error,h,imported error\n");
+        client.Import(csv, "errors.csv", CancellationToken.None);
+        await Until(main, () => main.TraceTabs[1].Messages.Any(m => m.Message == "imported error"), "the import is shown");
+
+        // Back to the simple one
+        editor.SimpleCommand.Execute(null);
+        await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
+        Assert.Equal("Simple", _serviceSettings.Current.Pipeline.Name);
+        await Until(main, () => main.TraceTabs.Count == 1 && reception.Tabs.Count == 1, "one tab again");
         main.Shutdown();
     }
 }

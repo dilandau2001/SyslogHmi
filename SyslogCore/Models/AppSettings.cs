@@ -1,24 +1,33 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace SyslogHmi.Models
 {
     /// <summary>Everything the application remembers between runs.</summary>
     public sealed class AppSettings
     {
-        public int TcpPort { get; set; } = 601;
-        public int UdpPort { get; set; } = 514;
-
-        /// <summary>Accept traces only from this computer.</summary>
-        public bool LocalOnly { get; set; }
+        // The options of 1.0.0, read once to make the first pipeline. Now they are in its boxes.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? TcpPort { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? UdpPort { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? LocalOnly { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MaxVisibleMessages { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public StorageSettings Storage { get; set; }
 
         /// <summary>Start listening when the application opens.</summary>
         public bool StartListeningOnLaunch { get; set; }
 
-        /// <summary>Most traces kept in the Messages tab. The rest stay in the database.</summary>
-        public int MaxVisibleMessages { get; set; } = 100_000;
+        /// <summary>The way of the traces that arrive, edited in the Pipeline tab of Live.</summary>
+        public Pipeline Pipeline { get; set; }
 
-        /// <summary>How long the traces stay in the database.</summary>
-        public StorageSettings Storage { get; set; } = new();
+        /// <summary>The way of the stored traces, edited in the Pipeline tab of Analysis.</summary>
+        public Pipeline AnalysisPipeline { get; set; }
+
+        /// <summary>The live pipeline in use.</summary>
+        public Pipeline CurrentPipeline() => Pipeline ??= Pipeline.Simple();
+
+        /// <summary>The limits of the local database: those of its Store in DB box, or none without one.</summary>
+        [JsonIgnore]
+        public StorageSettings LocalStorage => CurrentPipeline().LocalDatabase?.Database.Storage ?? new StorageSettings();
 
         public WindowSettings Window { get; set; } = new();
         public FilterSettings Filter { get; set; } = new();

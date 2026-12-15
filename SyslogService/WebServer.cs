@@ -59,6 +59,7 @@ public static class WebServer
         MapTraces(app);
         MapRules(app);
         MapStorage(app);
+        MapPipeline(app);
         return app;
     }
 
@@ -130,9 +131,13 @@ public static class WebServer
             context.Response.Cookies.Delete(Sessions.Cookie);
         });
 
-        app.MapGet("/api/status", (Reception reception, SettingsService settings, DatabaseService database) => new ServiceStatus(
-            reception.IsListening, reception.Problem, reception.Received, database.GetTotalMessageCount(), database.GetSizeOnDisk(), database.RulesVersion,
-            settings.Current.TcpPort, settings.Current.UdpPort, settings.Current.LocalOnly, typeof(WebServer).Assembly.GetName().Version?.ToString(3)));
+        app.MapGet("/api/status", (Reception reception, SettingsService settings, DatabaseService database) =>
+        {
+            var pipeline = reception.Pipeline ?? settings.Current.CurrentPipeline();
+            var input = pipeline.Nodes.FirstOrDefault(n => n.Kind == NodeKind.Input)?.Input ?? new InputOptions();
+            return new ServiceStatus(reception.IsListening, reception.Problem, reception.Received, database.GetTotalMessageCount(), database.GetSizeOnDisk(), database.RulesVersion,
+                input.TcpPort, input.UdpPort, input.LocalOnly, typeof(WebServer).Assembly.GetName().Version?.ToString(3), PipelineRunner.Describe(pipeline));
+        });
 
         app.MapGet("/api/fields", () => new
         {
@@ -170,7 +175,7 @@ public static class WebServer
             return Results.Stream(file, type, $"syslog_export_{DateTime.Now:yyyyMMdd_HHmmss}.{extension}");
         });
 
-        app.MapPost("/api/import", async (HttpContext context, DatabaseService database, string name, bool again = false) =>
+        app.MapPost("/api/import", async (HttpContext context, DatabaseService database, Reception reception, string name, bool again = false) =>
         {
             var source = Path.GetFileName(name ?? "").Trim();
             if (source.Length is 0 or > 200) throw new InvalidDataException("The file needs a name");
@@ -182,6 +187,7 @@ public static class WebServer
             {
                 await using (var file = File.Create(path)) await context.Request.Body.CopyToAsync(file, context.RequestAborted);
                 var result = await Task.Run(() => new CsvImporter(database).Import(path, source, context.RequestAborted));
+                reception.Refill(); // The live tabs show them too, as the application does
                 return Results.Ok(new { message = result.ToString(), result.Traces, result.WithoutDate });
             }
             finally
@@ -190,7 +196,12 @@ public static class WebServer
             }
         });
 
-        app.MapDelete("/api/imported", (DatabaseService database) => database.DeleteImported());
+        app.MapDelete("/api/imported", (DatabaseService database, Reception reception) =>
+        {
+            var deleted = database.DeleteImported();
+            reception.Refill();
+            return deleted;
+        });
 
         app.MapPost("/api/query", (QueryRequest query, HttpContext context, DatabaseService database) =>
         {
@@ -239,28 +250,80 @@ public static class WebServer
     /// </summary>
     private static void MapStorage(WebApplication app)
     {
-        app.MapGet("/api/storage", (SettingsService settings, RetentionService retention) => retention.GetStatus(settings.Current.Storage));
+        app.MapGet("/api/storage", (SettingsService settings, RetentionService retention) => retention.GetStatus(settings.Current.LocalStorage));
 
+        // The limits are those of the Store in DB box of the local database, in the pipeline
         app.MapPost("/api/storage", (StorageSettings sent, HttpContext context, SettingsService settings, RetentionService retention, ILogger<RetentionService> logger) =>
         {
             var changed = sent.Sanitized();
             StorageSettings before;
             lock (settings)
             {
-                before = settings.Current.Storage;
+                if (settings.Current.CurrentPipeline().LocalDatabase?.Database is not { } local)
+                    return Results.Json(new { error = "The pipeline of the service has no Store in DB box for its local database" }, statusCode: StatusCodes.Status409Conflict);
+                before = local.Storage;
                 changed.ArchiveFolder = before.ArchiveFolder;
-                settings.Current.Storage = changed;
+                local.Storage = changed;
                 settings.Apply();
             }
 
             logger.LogWarning("{Address} changed how long the traces stay. Before: {Before}. Now: {Now}", context.Connection.RemoteIpAddress, before, changed);
-            return retention.GetStatus(changed);
+            return Results.Ok(retention.GetStatus(changed));
         });
 
         app.MapPost("/api/storage/clean", (HttpContext context, RetentionService retention, ILogger<RetentionService> logger) =>
         {
             logger.LogInformation("{Address} asked to clean the old traces now", context.Connection.RemoteIpAddress);
             retention.Ask();
+        });
+    }
+
+    /// <param name="Passwords">The passwords of the database boxes, by their id: they never travel inside the pipeline.</param>
+    private sealed record PipelineChange(Pipeline Pipeline, bool Simple, Dictionary<string, string> Passwords);
+
+    /// <summary>
+    /// The way of the traces. Who has the password can change it, so each change is written in the Windows event log,
+    /// and its files can only go inside the Files folder of the service.
+    /// </summary>
+    private static void MapPipeline(WebApplication app)
+    {
+        static PipelineState State(SettingsService settings, Reception reception) =>
+            new(settings.Current.CurrentPipeline().WithoutSecrets(), false, reception.Counts, reception.Problem, Reception.FilesFolder);
+
+        app.MapGet("/api/pipeline", (SettingsService settings, Reception reception) => State(settings, reception));
+
+        app.MapPost("/api/pipeline", (PipelineChange change, HttpContext context, SettingsService settings, Reception reception, ILogger<Reception> logger) =>
+        {
+            var pipeline = (change.Simple ? Pipeline.Simple() : change.Pipeline ?? new Pipeline()).Sanitized();
+            pipeline.Mode = PipelineMode.Live;
+            foreach (var (id, password) in change.Passwords ?? [])
+                if (pipeline.Find(id)?.Database is { } db) (db.Password, db.HasPassword) = (password ?? "", !string.IsNullOrEmpty(password));
+            if (pipeline.Check(true) is { Count: > 0 } problems) return Results.Json(new { error = string.Join("\n", problems) }, statusCode: StatusCodes.Status400BadRequest);
+            lock (settings)
+            {
+                // The page cannot make the service write anywhere: the archives of the local database stay where the installer put them, and the others next to their files
+                var archives = settings.Current.CurrentPipeline().LocalDatabase?.Database.Storage?.ArchiveFolder ?? "";
+                foreach (var storage in pipeline.Nodes.Where(n => n.Kind == NodeKind.StoreInDb).Select(n => n.Database.Storage).Where(s => s != null))
+                    storage.ArchiveFolder = "";
+                if (pipeline.LocalDatabase?.Database.Storage is { } local) local.ArchiveFolder = archives;
+                pipeline.KeepPasswordsOf(settings.Current.CurrentPipeline()); // Those that were not sent again
+                settings.Current.Pipeline = pipeline;
+                settings.Apply();
+            }
+
+            logger.LogWarning("{Address} changed the pipeline. Now: {Ports}; {Boxes}", context.Connection.RemoteIpAddress,
+                PipelineRunner.Describe(pipeline), string.Join(", ", pipeline.Nodes.Select(n => $"{n.Title} ({n.Kind}{(n.Database is { } d ? ", " + d.Kind : "")})")));
+            return Results.Ok(State(settings, reception));
+        });
+
+        app.MapGet("/api/tabs", (Reception reception) => reception.Tabs.Select(t => new TabInfo(t.NodeId, t.Title, t.Last, t.Epoch)));
+
+        app.MapGet("/api/tabs/{id}", (string id, HttpRequest request, Reception reception, DatabaseService database) =>
+        {
+            if (reception.Tabs.FirstOrDefault(t => t.NodeId == id) is not { } tab) return Results.NotFound();
+            var traces = tab.ReadAfter(Number(request, "after") ?? 0, (int)Math.Clamp(Number(request, "max") ?? 1_000, 1, 20_000), out var last);
+            RulePainter.Paint(database.GetAllColorRules(), traces);
+            return Results.Ok(new TabTraces(last, traces.Select(TraceDto.From).ToArray()));
         });
     }
 

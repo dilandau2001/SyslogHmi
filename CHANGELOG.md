@@ -7,7 +7,7 @@ The application is now called **DilanSyslogHmi**. Traces, rules and settings of 
 ### Added
 
 - **AI Chat** tab: questions about the traces to a model in LM Studio, Ollama or any server with the OpenAI API. It shows each query it runs, and it can only read.
-- **Settings** tab: AI model, storage and reception.
+- **Settings** tab: AI model, reception and Windows service.
 - **Color Rules**: rules are built with **Add filter**, combining severity, facility, hostname, application, message, process ID, message ID and original text. They can be turned off, duplicated and sorted, and show a live sample.
 - **Import CSV**: adds traces captured somewhere else, to analyze them with the same tools. It understands the files of this application and the column names of other syslog programs.
 - **Windows service**, optional: receives traces without the application open, and shows them in a web page with filters, color rules, SQL, import and export. It is installed from Settings. The application works as always without it.
@@ -15,11 +15,14 @@ The application is now called **DilanSyslogHmi**. Traces, rules and settings of 
 - **Live and Paused** in Messages. Live always shows the last traces. Paused leaves the list still, to look at a trace while others arrive: they wait in a button that adds them above without moving the one you are looking at. Choosing a trace, scrolling or sorting pauses; `F8` changes the mode.
 - **Facility** filter in Messages, with several values at once.
 - **Search all stored**: applies the filters to the whole database, not only to the loaded traces.
-- **Old traces**: limits by days and by size, when to clean, and files for what leaves the database: one for each day, compressed or not, with their own limits. They can be imported back. In Settings, and in the new **Storage** tab of the web page of the service.
+- **Old traces**: limits by days and by size, when to clean, and files for what leaves the database: one for each day, compressed or not, with their own limits. They can be imported back. In the Store in DB box of the pipeline, and in the new **Storage** tab of the web page of the service.
 - A warning when the disk of the traces is almost full.
 - **Export** to CSV, CSV for Excel, JSON lines and original text, also from SQL Analysis.
 - The columns, filters, ports and window are remembered.
 - Tooltips in all the controls, with what they do or the format they expect.
+- **Pipeline** tab: the way of the traces drawn as boxes joined by arrows, from inputs to filters and outputs. Boxes: Input (its own ports; there can be several), Discard filter, Filter, Show in tab (each one is a tab at the top of the window), Store in DB, Store in file (rolling by hour, day or month and by size, with limits, in text with a template, CSV, JSON lines or the original) and Resend (to another syslog server by UDP or TCP). It is saved and opened as a `.pipeline.json` file. It works the same in the application and in the service; connected, the application edits the pipeline of the service, and the web page shows its live tabs. The default one does what 1.0.0 did.
+- **Several databases at once**: each Store in DB box stores in the local database, a SQLite file, SQL Server, PostgreSQL or MySQL/MariaDB, with its own limits. Passwords are kept encrypted for the Windows user.
+- **Live and Analysis** modes, at the top. Analysis has its own pipeline: Source boxes read the local database, a SQLite file, a server database or a CSV file; the results go to tabs, files or another database. SQL Analysis and AI Chat can query any of those databases.
 
 ### Changed
 
