@@ -1,0 +1,94 @@
+<Window x:Class="SyslogHmi.Views.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About DilanSyslogHmi" Width="520" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{StaticResource Page}"
+        Icon="pack://application:,,,/DilanSyslogHmi;component/SyslogIcon.ico" FontFamily="Segoe UI">
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{x:Static ApplicationCommands.Close}"/>
+    </Window.InputBindings>
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static ApplicationCommands.Close}" Executed="Close_Executed"/>
+    </Window.CommandBindings>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Padding="16,12" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Close" Style="{StaticResource PrimaryButton}" Margin="0" IsDefault="True" IsCancel="True"
+                        Command="{x:Static ApplicationCommands.Close}" ToolTip="Closes this window. Esc does it too"/>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Copy details" Style="{StaticResource Button}" Command="{Binding CopyCommand}"
+                            ToolTip="Copies the version, .NET and Windows, to paste them in a report of a problem"/>
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <StackPanel Margin="16">
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <Image Source="pack://application:,,,/DilanSyslogHmi;component/SyslogIcon.png" Width="56" Height="56" Margin="0,0,16,0" VerticalAlignment="Top" DockPanel.Dock="Left"/>
+                    <StackPanel>
+                        <TextBlock Text="DilanSyslogHmi" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                        <TextBlock Text="{Binding Version, StringFormat='Version {0}'}" Style="{StaticResource Hint}" FontSize="13" Margin="0,2,0,10"/>
+                        <TextBlock Style="{StaticResource Hint}" FontSize="12.5"
+                                   Text="Receives syslog traces over TCP and UDP, stores them in one or several databases, and helps you to filter, color, query and understand them."/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Author" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="dilandau2001" Foreground="{StaticResource Ink}" Margin="0,0,0,8"/>
+                    <TextBlock Grid.Row="1" Text="License" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="MIT: free to use, change and share" Foreground="{StaticResource Ink}" Margin="0,0,0,8"/>
+                    <TextBlock Grid.Row="2" Text=".NET" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Runtime}" Foreground="{StaticResource Ink}" Margin="0,0,0,8"/>
+                    <TextBlock Grid.Row="3" Text="Windows" Style="{StaticResource Label}" Margin="0,0,16,8"/>
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Windows}" Foreground="{StaticResource Ink}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <TextBlock Grid.Row="4" Text="Data" Style="{StaticResource Label}" Margin="0,0,16,0"/>
+                    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding DataFolder, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" Margin="-2,0,0,0"
+                             Foreground="{StaticResource Ink}" TextWrapping="Wrap" AutomationProperties.Name="Data folder"
+                             ToolTip="The folder of the traces, rules and settings of this application. You can select and copy it"/>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0">
+                <StackPanel>
+                    <TextBlock Text="Links" Style="{StaticResource Heading}"/>
+                    <ItemsControl ItemsSource="{Binding Links}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Content="{Binding Text}" Command="{Binding Open}" Style="{StaticResource Button}" Margin="0,0,8,8">
+                                    <Button.ToolTip>
+                                        <TextBlock>
+                                            <Run Text="{Binding Hint, Mode=OneWay}"/><LineBreak/><Run Text="{Binding Url, Mode=OneWay}" Foreground="Gray"/>
+                                        </TextBlock>
+                                    </Button.ToolTip>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                               Text="Made with .NET and WPF. It uses Microsoft.Data.Sqlite, Microsoft.Data.SqlClient, Npgsql and MySqlConnector for the databases, and ASP.NET Core for the service."/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </DockPanel>
+</Window>

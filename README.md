@@ -1,391 +1,290 @@
-# SyslogHmi - Syslog Viewer & Management Application
+# DilanSyslogHmi
 
-A modern, feature-rich desktop application for monitoring, filtering, and analyzing syslog messages in real-time. Built with WPF and .NET 10, SyslogHmi provides a comprehensive graphical interface for receiving syslog messages over TCP and UDP protocols, storing them in a SQLite database, and managing visual formatting rules.
+![The Messages tab, live, with color rules and the detail of a trace](docs/images/live-messages.png)
 
-<img width="1370" height="758" alt="image" src="https://github.com/user-attachments/assets/5918762b-0ac5-4ffc-a44a-00c28658e848" />
+A Windows desktop application that receives syslog messages over TCP and UDP, stores them, and helps you to filter, color, query and understand them. Built with WPF and .NET 10. It was called SyslogHmi until version 1.0.0; see the [changelog](CHANGELOG.md).
 
-## Table of Contents
+## What it does
 
-- [Features](#features)
-- [System Requirements](#system-requirements)
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Usage](#usage)
-  - [Network Configuration](#network-configuration)
-  - [Message Filtering](#message-filtering)
-  - [Color Rules & Formatting](#color-rules--formatting)
-  - [SQL Analysis](#sql-analysis)
-- [Architecture](#architecture)
-- [Technologies](#technologies)
-- [Project Structure](#project-structure)
-- [License](#license)
+- **Receives** RFC 3164 and RFC 5424 messages over UDP and TCP (one message per line or octet counting). A text that is not syslog is kept too.
+- **Stores every trace** in a local SQLite database. The list shows the last ones (100,000 by default); **Search all stored** applies the same filters to everything.
+- **Follows the last traces live, or stays still** while you look at one, without losing what arrives.
+- **Filters** by hostname, application, message, severity, one or several facilities, and dates.
+- **Colors** the traces with rules that combine as many filters as you need.
+- **Queries** with SQL, read-only, with examples to start from.
+- **Answers questions** about the traces with an AI model that you run in LM Studio, Ollama or a similar program.
+- **Imports** CSV files with traces captured somewhere else.
+- **Runs as a Windows service**, if you want, with a web page to see the traces from a browser.
+- **Connects to that service**, here or in another computer, to work with its traces from the application.
+- **Exports** what you see to CSV, CSV for Excel, JSON lines or the original text.
+- **Sends each trace where you want**: a pipeline of inputs, filters, tabs, databases, files and other syslog servers.
+- **Stores in several databases at once**: the local one, other SQLite files, SQL Server, PostgreSQL and MySQL or MariaDB.
+- **Two modes**: **Live** watches the traces as they arrive; **Analysis** reads stored traces, from any of those databases or a CSV file, and filters, shows, exports or copies them.
+- **Remembers** columns, filters, ports, and the size and position of the window.
 
-## Features
+## Install
 
-### Core Functionality
-- **Dual-Protocol Support**: Receive syslog messages over both TCP and UDP simultaneously
-- **Real-Time Monitoring**: Display incoming messages with low-latency updates
-- **Message Persistence**: Store all received messages in a SQLite database for historical analysis
-- **High-Volume Handling**: Optimized batch processing and UI update mechanisms for thousands of messages
-- **Professional UI**: Clean, intuitive WPF-based interface with toolbar controls and tabbed views
+Download the zip from [Releases](https://github.com/dilandau2001/SyslogHmi/releases), extract it and run `DilanSyslogHmi.exe`. It needs Windows 10 or later and the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
-### Filtering & Search
-- **Multi-Criteria Filtering**: Filter messages by:
-  - Hostname
-  - Application name
-  - Message content
-  - Severity level (0-7)
-  - Time range with customizable hour/minute selectors
-- **Dynamic View Updates**: Filtered results update automatically as filter criteria change
-- **Live Message Count**: Track total received messages and filtered message counts
+The traces, rules and settings of version 1.0.0 are kept: the data folder is still `%APPDATA%\SyslogHmi`. The models that 1.0.0 downloaded to its `Models` folder are no longer used, and you can delete them.
 
-### Color Rules & Formatting
-- **Visual Highlighting**: Define custom color rules to highlight messages based on patterns
-- **Priority-Based Rules**: Rules are applied in order of priority; first matching rule wins
-- **Rule Management**: Add, edit, delete, and reorder rules through an intuitive interface
-- **Condition Types**: Support for various matching conditions:
-  - Text pattern matching
-  - Facility code matching
-  - Severity level matching
-  - Custom color assignment
-
-### Advanced Features
-- **SQL Query Analysis**: Execute custom SQL queries directly against the message database
-- **Message Test Generator**: Send random test messages for application validation
-- **Message Statistics**: View comprehensive statistics and analysis of message patterns
-- **Database Persistence**: Full message history retained in local SQLite database
-
-## System Requirements
-
-- **Operating System**: Windows 7 or later (with .NET 10 runtime)
-- **.NET Framework**: .NET 10.0-windows or later
-- **RAM**: Minimum 512 MB (1 GB recommended for high-volume environments)
-- **Storage**: 500 MB for installation; additional space for message database (varies by volume)
-- **Network**: TCP/UDP port availability for syslog reception (default: 514 for both)
-
-## Installation
-
-1. **Clone the Repository**
-   ```powershell
-   git clone https://github.com/dilandau2001/SyslogHmi.git
-   cd SyslogApp
-   ```
-
-2. **Open in Visual Studio**
-   - Open `SyslogHmi.sln` in Visual Studio 2022 or later
-
-3. **Build the Solution**
-   ```powershell
-   dotnet build
-   ```
-
-4. **Run the Application**
-   ```powershell
-   dotnet run --project SyslogHmi/SyslogHmi.csproj
-   ```
-
-Alternatively, use the compiled executable from the Release folder.
-
-## Quick Start
-
-1. **Start the Application**
-   - Launch `SyslogHmi.exe`
-
-2. **Configure Network Ports**
-   - Set TCP Port (default: 514)
-   - Set UDP Port (default: 514)
-   - Click **START** to begin listening
-
-3. **Send Syslog Messages**
-   - Configure your devices/applications to send syslog messages to your machine on the configured ports
-   - Or use the test message generator (see Usage section)
-
-4. **Monitor Messages**
-   - Messages appear in real-time in the main Messages view
-   - Use filters to narrow down results
-   - Apply color rules for visual organization
-
-## Usage
-
-### Network Configuration
-
-The toolbar at the top of the application provides network settings:
-
-- **TCP Port**: Port number for TCP connections (default: 514)
-- **UDP Port**: Port number for UDP datagrams (default: 514)
-- **START Button**: Begin listening for incoming syslog messages
-- **STOP Button**: Stop the listener and disconnect
-
-Both TCP and UDP listeners operate concurrently, allowing messages from both protocols to be received simultaneously.
-
-### Message Filtering
-
-The Messages tab includes a comprehensive filtering panel:
-
-1. **Hostname Filter**: Enter hostname or partial match
-2. **Application Name Filter**: Search by application/process name
-3. **Message Content Filter**: Search message text
-4. **Severity Level**: Select specific severity level (Emergency to Debug)
-5. **Time Range**: 
-   - Set start and end times with hour/minute selectors
-   - Useful for analyzing message patterns within specific timeframes
-6. **Facility Selection**: Filter by facility codes (kernel messages, user-level messages, etc.)
-
-Filters are applied in real-time; matching messages are displayed in the filtered view below.
-
-### Color Rules & Formatting
-
-The Color Rules tab allows creation of visual formatting rules:
-
-1. **Create New Rule**
-   - Click "New Rule" to reset the form
-   - Enter rule name and description
-
-2. **Define Conditions**
-   - Add multiple conditions to the rule
-   - Condition types include:
-     - Message text matching (substring or regex)
-     - Severity level matching
-     - Facility code matching
-
-3. **Set Visual Properties**
-   - Assign foreground color
-   - Assign background color
-   - Optionally bold the text
-
-4. **Manage Priority**
-   - Use Move Up/Move Down buttons to adjust rule order
-   - Rules are evaluated top-to-bottom; first match applies
-
-5. **Persistence**
-   - Rules are automatically saved to the database
-   - Rules persist across application restarts
-
-### SQL Analysis
-
-The SQL Analysis tab provides direct database access:
-
-1. **Execute Custom Queries**
-   - Write SQL queries to analyze syslog data
-   - Query the `SyslogMessages` table directly
-
-2. **Available Columns** in the database:
-   - `Id`: Message identifier
-   - `Timestamp`: Original message timestamp
-   - `Hostname`: Source hostname
-   - `AppName`: Application/process name
-   - `ProcessId`: Process identifier
-   - `Severity`: Numeric severity (0-7)
-   - `Facility`: Numeric facility (0-23)
-   - `SeverityName`: Human-friendly severity
-   - `FacilityName`: Human-friendly facility
-   - `Message`: Short message text
-   - `FullMessage`: Complete original message
-   - `ReceivedTime`: Time received by application
-
-3. **Example Queries**
-   ```sql
-   -- Count messages by severity
-   SELECT SeverityName, COUNT(*) FROM SyslogMessages GROUP BY SeverityName
-
-   -- Find errors from specific host
-   SELECT * FROM SyslogMessages WHERE Hostname = 'server01' AND Severity <= 3
-
-   -- Messages in last hour
-   SELECT * FROM SyslogMessages WHERE ReceivedTime > datetime('now', '-1 hour')
-   ```
-
-## Architecture
-
-SyslogHmi follows the **MVVM (Model-View-ViewModel)** design pattern with clear separation of concerns:
-
-### Core Components
-
-**Services Layer**
-- `SyslogListener`: Dual-protocol network listener (TCP/UDP) for message reception
-- `DatabaseService`: SQLite-based persistence layer for messages and rules
-- `SyslogQueueManager`: Batch queue management for efficient message processing
-- `SyslogMessageSender`: Test message generator for validation
-
-**View Model Layer**
-- `MainViewModel`: Orchestrates overall application flow and message management
-- `FilterViewModel`: Manages filter criteria and applies filtering logic
-- `ColorRuleViewModel`: Manages color rules collection and operations
-- `ColorRuleFormViewModel`: Handles rule creation/editing form state
-- `SqlAnalysisViewModel`: Manages SQL query execution and results
-
-**Models**
-- `SyslogMessage`: Represents a parsed syslog message with all metadata
-- `ColorRule`: Defines visual formatting rules and conditions
-- `ColorCondition`: Individual condition within a color rule
-- `ColorFormat`: Visual properties (colors, font weights)
-
-**Views (WPF)**
-- `MainWindow`: Primary application window and layout
-- `MessagesView`: Message display and filtering interface
-- `ColorRulesView`: Color rule management interface
-- `SqlAnalysisView`: Database query interface
-
-### Design Patterns
-
-- **MVVM Pattern**: Clear separation between UI and business logic
-- **Dependency Injection**: Services are injected into view models
-- **Event-Driven Architecture**: Events propagate changes from network layer to UI
-- **Batch Processing**: Messages are batched for both UI updates and database writes
-- **INotifyPropertyChanged**: Reactive property binding for UI updates
-- **ICommand Pattern**: User actions are routed through command objects
-
-## Technologies
-
-### Core Framework
-- **.NET 10** (Windows Desktop)
-- **WPF (Windows Presentation Foundation)** for UI
-- **C# 13** language features
-
-### Data & Persistence
-- **Microsoft.Data.Sqlite** (v10.0.8): SQLite database access
-- **Microsoft.EntityFrameworkCore** (v10.0.8): ORM capabilities
-
-### Utilities & Logging
-- **Serilog** (v4.3.1): Structured logging framework
-- **Community Toolkit.MVVM** (v8.4.2): MVVM helper utilities
-
-### Architecture
-- **Async/Await**: Comprehensive asynchronous processing
-- **Task Parallel Library**: Multi-threaded message processing
-- **ConcurrentCollections**: Thread-safe message queues
-
-## Project Structure
-
-```
-SyslogHmi/
-├── Models/
-│   ├── SyslogMessage.cs              # Core syslog message model
-│   ├── ColorRule.cs                  # Color rule definition
-│   ├── ColorCondition.cs             # Rule condition
-│   ├── ColorFormat.cs                # Visual formatting properties
-│   └── ColorItem.cs
-├── Services/
-│   ├── SyslogListener.cs             # TCP/UDP network listener
-│   ├── DatabaseService.cs            # SQLite persistence
-│   ├── SyslogQueueManager.cs         # Message batch processing
-│   ├── SyslogMessageSender.cs        # Test message generator
-│   └── IDatabaseService.cs           # Interface definition
-├── ViewModels/
-│   ├── MainViewModel.cs              # Main orchestrator
-│   ├── FilterViewModel.cs            # Filtering logic
-│   ├── ColorRuleViewModel.cs         # Rule management
-│   ├── ColorRuleFormViewModel.cs     # Form state management
-│   ├── SqlAnalysisViewModel.cs       # Database query execution
-│   ├── ViewModelBase.cs              # MVVM base class
-│   ├── RelayCommand.cs               # Command implementation
-│   ├── BulkObservableCollection.cs   # Optimized collection
-│   ├── FacilityCheckItem.cs          # Facility filter item
-│   └── SeverityOptionViewModel.cs    # Severity option item
-├── Views/
-│   ├── MainWindow.xaml(.cs)          # Main application window
-│   ├── MessagesView.xaml(.cs)        # Message display view
-│   ├── ColorRulesView.xaml(.cs)      # Color rules interface
-│   └── SqlAnalysisView.xaml(.cs)     # SQL analysis interface
-├── Converters/
-│   ├── UtcToLocalConverter.cs        # DateTime conversion
-│   ├── FriendlyColorNameToBrushConverter.cs
-│   ├── StringToColorBrushConverter.cs
-│   ├── NullToVisibilityConverter.cs  # Null-to-visibility binding
-│   └── SingleLineConverter.cs
-├── Helpers/
-│   └── ColorHelper.cs                # Color utilities
-├── Properties/
-│   └── Resources.resx                # Application resources
-├── App.xaml(.cs)                     # Application startup
-└── SyslogHmi.csproj                  # Project configuration
-```
-
-## Performance Considerations
-
-### High-Volume Message Handling
-
-The application is optimized for high-volume syslog reception:
-
-1. **Dual-Queue System**: Separate queues for database writes and UI updates prevent blocking
-2. **Batch Processing**: Messages are batched before database insertion (default: 100 messages)
-3. **UI Update Throttling**: UI refreshes occur at fixed intervals to prevent blocking
-4. **Concurrent Processing**: Network listening, database writes, and UI updates happen on separate threads
-5. **Maximum Message Cap**: UI display is capped at 99,999 messages to prevent memory issues (older messages are removed)
-
-### Memory Management
-
-- **IDisposable Pattern**: Services properly dispose network resources and database connections
-- **Async Disposal**: Supports both synchronous and asynchronous disposal
-- **Circular Buffer**: Message collection uses aging strategy to maintain consistent memory usage
-
-## Development & Contribution
-
-### Building from Source
+To build it:
 
 ```powershell
-# Clone and navigate
 git clone https://github.com/dilandau2001/SyslogHmi.git
-cd SyslogApp
-
-# Restore and build
-dotnet restore
-dotnet build
-
-# Run in debug mode
+cd SyslogHmi
 dotnet run --project SyslogHmi/SyslogHmi.csproj
 ```
 
-### Database Schema
+## Use
 
-The SQLite database is automatically initialized on first run. The main table structure includes:
+Leave the mouse over any button, tab or box to see what it does or the format it expects. **About**, at the top right, or `F1`, shows the version, the data folder and the links to this page, the [wiki](https://github.com/dilandau2001/SyslogHmi/wiki) and the releases. **Copy details** there copies what to write when you report a problem.
 
-- **SyslogMessages**: Stores all received messages with full metadata
-- **ColorRules**: Persists color rule definitions and priorities
-- **ColorConditions**: Stores individual rule conditions
-- **ColorFormats**: Stores visual format definitions
+<img src="docs/images/about.png" alt="The About window" width="380">
 
-### Code Style
+1. Press **Start**. It listens on TCP 601 and UDP 514; to change them, choose the **Input** box in the **Pipeline** tab.
+2. Point your devices to this computer, or press **Send test traces**.
 
-The project follows standard C# conventions:
-- PascalCase for public members
-- camelCase for private members
-- XML documentation comments for public APIs
-- MVVM pattern adherence throughout
+At the top, **Live** and **Analysis** choose what the window does. Each one has its own tabs:
 
-## Troubleshooting
+| Mode | Tabs |
+| --- | --- |
+| **Live** | A tab for each **Show in tab** box of the pipeline (**Messages** at first), Pipeline, Color Rules, Settings |
+| **Analysis** | A tab for each result of the analysis pipeline, SQL Analysis, AI Chat, Analysis pipeline, Color Rules, Settings |
 
-### Port Already in Use
-If you receive a "port already in use" error:
-1. Check if another instance of SyslogHmi is running
-2. Use Resource Monitor to identify the process using the port
-3. Configure a different port in the UI (e.g., 1514 instead of 514)
+The reception goes on while you are in Analysis.
 
-### No Messages Received
-1. Verify firewall isn't blocking TCP/UDP on configured ports
-2. Confirm syslog source is configured with correct destination IP and port
-3. Check that START button has been clicked to activate the listener
+Each **Show in tab** box of the pipeline is a tab at the top, like **Errors** here:
 
-### Database Issues
-- Database file location: `%APPDATA%\SyslogHmi\syslog_messages.db`
-- If corrupted, delete the `.db` file to reset (starts fresh on next run)
+![A second live tab with the errors only](docs/images/live-errors-tab.png)
 
-### Performance Issues with Large Datasets
-1. Use filtering to view smaller subsets
-2. Execute SQL analysis queries to aggregate data instead of loading full message list
-3. Periodically archive or delete old messages via SQL analysis tab
+### Messages
+
+The list has two modes, above it. `F8` changes from one to the other.
+
+- **Live**: the last traces are always in view, newest on top.
+- **Paused**: nothing moves. The traces are still received and stored, and a button says how many are new. Press it to add them above; the trace you are looking at stays where it is.
+
+Choosing a trace, scrolling down or sorting by a column pauses the list. To go back, press **Live**: it removes the selection and the order. A third click on the header of a column also removes the order.
+
+The list keeps the last 100,000 traces. In the properties of its **Show in tab** box you can choose up to 2,000,000; each 100,000 use about 40 MB of memory. All are stored anyway.
+
+The text filters accept several lines: a trace passes if it contains any of them. Right-click the list to choose the columns. **Clear list** only empties the list; the traces stay in the database.
+
+### Import CSV
+
+**Import CSV...**, in Messages, adds the traces of a file to the database, so you can filter, color, query and ask about them like the others.
+
+- The first line has to be the names of the columns. Only `Message` is needed; the others are `Timestamp`, `Hostname`, `AppName`, `ProcessId`, `MessageId`, `Severity`, `Facility` and `FullMessage`. Common names of other programs also work: `Date` and `Time`, `Host`, `Level`, `Priority`...
+- The separator can be a comma, a semicolon, a tab or `|`.
+- A date without time zone is taken as local time. Dates such as `05/06/2026` are read as your Windows writes them; `2026-06-05 10:00:00` has no doubt.
+- The column **Source** keeps the name of the file. It is hidden at first: right-click the list to show it. **Delete imported traces**, in the local **Store in DB** box of the pipeline, removes them and leaves the received ones.
+
+### Color Rules
+
+![Color rules: the first one that matches gives its colors](docs/images/color-rules.png)
+
+1. Press **New rule**, or click an existing one to edit it.
+2. Press **Add filter** and choose a field: severity, facility, hostname, application, message, process ID, message ID or original text. Add as many as you need.
+3. Choose the **Background** and **Text** colors, from the palette or as `#RRGGBB`, and press **Save rule**.
+
+A trace has to pass all the filters of the rule. In severity and facility you can check several values, and one is enough. The texts can be compared with contains, does not contain, is, is not, starts with, ends with, or a regular expression.
+
+For example, *Hostname contains `web`*, *Application is `nginx`* and *Severity Error or Critical* colors only the serious problems of nginx on the web servers.
+
+If several rules match a trace, the first active one in the list gives the colors. Use the arrows to sort them and the switch to turn one off.
+
+### SQL Analysis
+
+![SQL Analysis: traces and errors of each host](docs/images/analysis-sql.png)
+
+Only one `SELECT` at a time, on a read-only connection. The table is `SyslogMessages`:
+
+| Column | Content |
+| --- | --- |
+| `Id` | Order of arrival |
+| `Timestamp`, `ReceivedTime` | Date of the device and date of arrival, UTC, as `2026-01-31T18:05:00.0000000Z` |
+| `Hostname`, `AppName`, `ProcessId`, `MessageId` | Origin |
+| `Severity`, `SeverityName` | 0 Emergency to 7 Debug, -1 unknown |
+| `Facility`, `FacilityName` | 0 Kernel to 23 Local7, -1 unknown |
+| `Message`, `FullMessage` | Text, and original message |
+| `Source` | File of the imported traces; empty for the received ones |
+
+The dates are text, so compare them with `strftime` in the same format, not with `datetime`:
+
+```sql
+SELECT Hostname, COUNT(*) AS Errors FROM SyslogMessages
+WHERE Severity BETWEEN 0 AND 3
+  AND ReceivedTime >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 hour')
+GROUP BY Hostname ORDER BY Errors DESC
+```
+
+### AI Chat
+
+1. In LM Studio, load a model that supports tools, with 8,000 tokens of context or more, and start its server.
+2. In **Settings**, check the address (`http://localhost:1234/v1` for LM Studio, `http://localhost:11434/v1` for Ollama) and press **Test connection**.
+3. Ask in **AI Chat**. Each query the model runs is shown and can be opened in SQL Analysis.
+
+The model can only read. If the server is another computer, the traces it reads are sent there; the application warns you.
+
+### Storage
+
+![The local Store in DB box, with its limits](docs/images/pipeline-local-database.png)
+
+Each **Store in DB** box of the pipeline stores in one database. With several boxes, the traces go to several databases at once.
+
+| Database | Properties |
+| --- | --- |
+| **Local database** | The one of the application, used by Search all stored. Only one box can use it. It shows how much it takes, and has Clean now, Delete imported and Delete all |
+| **SQLite file** | Any other `.db` file, with its own limits |
+| **SQL Server**, **PostgreSQL**, **MySQL or MariaDB** | Connection string, password and table. **Test connection** checks them. The table and its index are made if they are not there. Only days to keep |
+
+- The password is written in its own box, never in the connection string. It is kept encrypted for your Windows user, and it is not written in `.pipeline.json` files nor sent to the web page.
+- If a database does not answer, the traces wait in memory, the box shows the problem and it tries again.
+- In a server database, the traces older than the days to keep are deleted every hour.
+
+Without limits, the traces are kept for ever and the database grows until the disk is full. The local database and SQLite files have these limits, in the properties of their box:
+
+| Option | What it does |
+| --- | --- |
+| **Days to keep** | Older traces leave the database, in whole days since they arrived |
+| **Largest size in MB** | When the database passes it, the oldest traces leave until a tenth is free. Checked every minute |
+| **Clean**, **At** | How often, and at what hour, the traces past their days leave. If the computer was off, it is done when it starts |
+| **Save the old traces to files** | Before leaving, they are saved to a file for each day, such as `syslog_2026-12-14.csv.gz`. Without this they are deleted for good |
+| **Compression** | Best, about 6 times smaller; fast, about 4 times; or none |
+| **Days to keep the files**, **Their largest size** | When to delete those files for good. By default, never |
+
+- With days and size, the first one reached applies. For a service, choose always a size: it is what protects the disk.
+- Below the options you can see how much the traces take each day, and what the days you choose need.
+- To see old traces again, use **Import CSV...** with their file, compressed or not.
+- The traces are received as usual during a cleaning. If it is cut half way, it goes on later without losing or repeating any trace.
+- If the files cannot be written, nothing is deleted, the application says so and tries again.
+- For the imported traces the days count from the import, not from the date of the trace.
+
+### Pipeline
+
+![A live pipeline: debug traces out, errors in their own tab, and a second database in SQL Server](docs/images/pipeline-sql-server.png)
+
+The **Pipeline** tab draws the way of the traces: boxes joined by arrows, from the inputs to the outputs. The left panel has the boxes, the middle one is the canvas, and the right one shows the properties of the box you choose.
+
+- Drag a box to the canvas, or press its **+**. Drag from the circle on the right of a box to another box to join them. **Delete** removes the selected box or arrow.
+- **Apply** puts it in use; until then nothing changes. **Discard changes** goes back to the one in use, and **Default** to the first one: Input → Show in tab + Store in DB in the local database, which is what the application always did.
+- **Save as...** and **Open...** keep pipelines in `.pipeline.json` files.
+- Each box shows how many traces entered it. Problems, such as a box that is not joined or two inputs on the same port, are listed before you can apply.
+
+| Box | What it does | Properties |
+| --- | --- | --- |
+| **Input** | Receives traces. There can be several, each with its own ports | TCP and UDP ports, only from this computer |
+| **Discard filter** | Takes out the traces that meet all its conditions; the rest go on | Conditions, as in the color rules |
+| **Filter** | Lets through only the traces that meet all its conditions | Conditions |
+| **Show in tab** | A live tab at the top of the window, next to the others | Name, how many traces it keeps; in a service, also how many it keeps there |
+| **Store in DB** | Stores in a database: see [Storage](#storage) | Database, its connection and its limits |
+| **Store in file** | Writes text files, like the file sinks of Serilog | Folder, name, a new file each hour, day or month, largest size, files and days to keep, format: text with a template, CSV, JSON lines or the original text |
+| **Resend** | Sends the traces to another syslog server | Address, port, UDP or TCP (octet counting), format: original, RFC 5424 or RFC 3164 |
+
+What to know:
+
+- A trace that arrives to a box by two ways goes in once, and once in each database.
+- Files are named like `syslog-20261215.log`, then `syslog-20261215_001.log` when the size is reached. After a restart they go on in the same file. Only the files of the box are deleted by its limits.
+- If a file cannot be written or the other server does not answer, the traces wait in memory, the problem is shown and it tries again every few seconds.
+- In a service, the files are written inside its own `Files` folder, in `%ProgramData%\DilanSyslogHmi`. The pipeline can only name folders inside it.
+- Each change of the pipeline of a service is written in its Windows event log. New ports of a service may need a rule in the Windows firewall.
+- A Resend to its own input is refused, because the traces would go round for ever.
+
+### Analysis
+
+![An analysis pipeline: failed logins to a results tab and to a SQLite file](docs/images/analysis-pipeline.png)
+
+In **Analysis**, the **Analysis pipeline** tab says what to read and where the results go, and **Run**, at the top, runs it. It runs what the canvas shows, also before Apply.
+
+| Box | What it does |
+| --- | --- |
+| **Source** | Reads the last traces of the local database, a SQLite file, a server database or a CSV file. Property: how many |
+| **Discard filter**, **Filter** | As in Live |
+| **Show in tab** | A tab with the results, at the top. It does not change until the next Run |
+| **Store in file** | Exports the results to files |
+| **Copy to DB** | Copies the results to another database, such as a SQLite file to send to someone |
+
+The default one shows the last traces of the local database in **Stored traces**.
+
+![The results of the analysis in their own tab](docs/images/analysis-results.png)
+
+**SQL Analysis** and **AI Chat** have a choice of database above them: the local database, or a Source of the analysis pipeline. With SQL Server, PostgreSQL or MySQL, the queries are written in its SQL and the AI only runs queries, also read-only.
+
+### Windows service and web page
+
+Optional. The application works on its own, with its window, as long as you do not need this. The service is for a computer that has to receive traces always, also with nobody logged in.
+
+1. It needs the **ASP.NET Core Runtime 10**, from the [same page](https://dotnet.microsoft.com/download/dotnet/10.0) as the Desktop Runtime.
+2. In **Settings**, **Windows service**, choose the port and a password and press **Install service**. Windows asks for permission. The service takes the live pipeline of the application: its ports and the limits of the local database.
+3. Press **Open web page**, or go to `http://localhost:8514`.
+
+What to know:
+
+- The service uses the ports, so the application stops listening. To see the traces of the service from the application, [connect to it](#the-application-connected-to-a-service).
+- The service has its own database, in `%ProgramData%\DilanSyslogHmi`, which only administrators and the service can read. The color rules are copied the first time; from then on, edit them in the web page.
+- With **Other computers can open the web page** it uses `https://` with a certificate made by this computer, so the browser warns the first time. To use your own, replace `web.pfx` (without password) in the data folder and restart the service.
+- The installer opens the Windows firewall for the service in private and domain networks, unless it only receives from this computer and the page is not shared.
+- After a new version or a change of ports or reception, press **Update service**.
+- Later, change its limits in the **Storage** tab of its web page, or in the local Store in DB box of its pipeline from the application connected to it; updating it does not touch them. Who has the password can change them, so each change is written in the Windows event log.
+- The folder of the files with old traces is only chosen when installing: `.\DilanSyslogService.exe install --archive D:\Logs`.
+- Uninstalling it keeps its traces.
+
+### The application connected to a service
+
+The button **This computer**, at the top right, chooses whose traces the window shows: its own, or those of a service.
+
+1. Press it and write the address of the service and its password. For the service of this computer the address is already there; for another one it is `https://server:8514`, and the service needs **Other computers can open the web page**.
+2. The first time, the application shows the fingerprint of the certificate. Compare it with the one the browser shows on the computer of the service. If it changes later, the application warns you.
+
+While it is connected:
+
+- Messages, Color Rules, SQL Analysis, AI Chat, import and export work with the service. The list starts with its last 20,000 traces; **Search all stored** looks in all of them.
+- The application does not receive traces, and its own ones stay as they were.
+- The received traces of a service cannot be deleted from the application, only the imported ones.
+- The Pipeline tab edits the pipeline of the service, with its ports, databases and limits. The web page shows its live tabs too: choose one instead of **Stored traces** at the top of Messages.
+- Analysis still reads the databases of this computer.
+- If the connection is lost it says so and tries again. It never shows its own traces instead.
+
+The choice is remembered for the next time.
+
+In a server without the application, open a window as administrator in the `Service` folder and run:
+
+```powershell
+.\DilanSyslogService.exe install
+```
+
+Run it without arguments to see the options.
+
+## Security
+
+- Syslog has neither passwords nor encryption: anyone who reaches the ports can send false traces. Limit who can with the Windows firewall, or accept only this computer in the **Input** box.
+- The database is not encrypted.
+- The application only sends the password of a service over `https`, or inside the same computer, and stores it encrypted for your Windows user.
+- The web page of the service asks for a password and limits the attempts. The service runs with its own account, without administrator rights.
+- The API key of the model server is stored encrypted for your Windows user.
+
+## Problems
+
+- **Could not open the port**: another program uses it. Choose another one.
+- **The service does not start**: the reason is in the Windows event log, in Application, source `DilanSyslogService`.
+- **No traces arrive**: check that Start is pressed, the address and port in the device, and the Windows firewall.
+
+## Development
+
+| Project | Content |
+| --- | --- |
+| `SyslogHmi` | The Windows application |
+| `SyslogService` | The Windows service, its web page and its installer |
+| `SyslogCore` | Reception, storage, rules, import and export, for both |
+| `SyslogHmiTests` | Tests |
+
+```powershell
+dotnet test
+```
+
+Write each change in [CHANGELOG.md](CHANGELOG.md). The version is the `<Version>` of `Directory.Build.props`. A push to `master` with a version that has no release yet publishes it. Set the variable `DILAN_SYSLOG_DATA` to use another data folder.
 
 ## License
 
-This project is provided as-is for use. Please refer to the repository for specific license terms.
-
-## Contact & Support
-
-For issues, feature requests, or contributions, please visit:
-[GitHub Repository](https://github.com/dilandau2001/SyslogHmi)
-
----
-
-**Version**: 1.0  
-**Platform**: Windows (.NET 10)  
-**Last Updated**: 2024
+See [LICENSE.txt](LICENSE.txt).

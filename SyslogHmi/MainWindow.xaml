@@ -1,113 +1,173 @@
 <Window x:Class="SyslogHmi.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:views="clr-namespace:SyslogHmi.Views"
-        xmlns:converters="clr-namespace:SyslogHmi.Converters"
-        xmlns:viewmodels="clr-namespace:SyslogHmi.ViewModels"
-        mc:Ignorable="d"
-        d:DataContext="{d:DesignInstance Type=viewmodels:MainViewModel, IsDesignTimeCreatable=False}"
-        Title="SyslogHmi - Syslog Viewer" Height="600" Width="1200"
-        Background="#F0F0F0">
-    <Window.Resources>
-        <converters:FriendlyColorNameToBrushConverter x:Key="ColorNameToBrushConverter"/>
-    </Window.Resources>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+        Title="DilanSyslogHmi" Height="760" Width="1360" MinWidth="980" MinHeight="500" Icon="SyslogIcon.ico"
+        Background="{StaticResource Page}">
+    <Window.InputBindings><KeyBinding Key="F8" Command="{Binding SelectedTraceTab.Traces.ToggleLiveCommand}"/></Window.InputBindings>
+    <!-- F1 is the key of Help -->
+    <Window.CommandBindings><CommandBinding Command="{x:Static ApplicationCommands.Help}" Executed="About_Click"/></Window.CommandBindings>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="#22303C" Padding="16,10">
+            <DockPanel>
+                <TextBlock Text="DilanSyslogHmi" FontSize="18" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,28,0"/>
+                <Button DockPanel.Dock="Right" Content="Exit" ToolTip="Saves what is waiting and closes the application" Style="{StaticResource Button}" Margin="0" Click="Exit_Click"/>
+                <Button x:Name="AboutButton" DockPanel.Dock="Right" Content="About" ToolTip="Version, license and links of DilanSyslogHmi. F1 opens it too" Style="{StaticResource Button}" Margin="0,0,8,0" Click="About_Click"/>
+                <ToggleButton x:Name="SourceButton" DockPanel.Dock="Right" Margin="0,0,12,0" Padding="12,6" Background="Transparent" Foreground="White" BorderBrush="#5B6773" VerticalAlignment="Center" Cursor="Hand"
+                              IsChecked="{Binding ConnectionViewModel.IsOpen}" ToolTip="Whose traces this window shows: those this application receives, or those of a DilanSyslogHmi service, here or in another computer">
+                    <ToggleButton.Style>
+                        <!-- With the panel open, a press outside closes it: the button must not open it again -->
+                        <Style TargetType="ToggleButton">
+                            <Style.Triggers><DataTrigger Binding="{Binding ConnectionViewModel.IsOpen}" Value="True"><Setter Property="IsHitTestVisible" Value="False"/></DataTrigger></Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                    <ToggleButton.Template>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="White"/></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="White"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </ToggleButton.Template>
+                    <TextBlock Foreground="White" MaxWidth="260" TextTrimming="CharacterEllipsis"><Run Text="{Binding ConnectionViewModel.Title, Mode=OneWay}"/><Run Text="  &#x25BE;"/></TextBlock>
+                </ToggleButton>
+                <Popup x:Name="SourcePanel" DockPanel.Dock="Right" PlacementTarget="{Binding ElementName=SourceButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True"
+                       IsOpen="{Binding ConnectionViewModel.IsOpen}" DataContext="{Binding}">
+                    <Border Style="{StaticResource Card}" Width="380" Margin="0" DataContext="{Binding ConnectionViewModel}">
+                        <StackPanel>
+                            <TextBlock Text="Traces of a service" Style="{StaticResource Heading}"/>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12" Text="The window works with the traces and the rules of the service instead of its own. The service has to be installed, here or in another computer."/>
+                            <TextBlock Text="Address" Style="{StaticResource Label}"/>
+                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Margin="0,0,0,10" AutomationProperties.Name="Service address" ToolTip="Address of the web page of the service. Example: https://server:8514"/>
+                            <TextBlock Text="Password" Style="{StaticResource Label}"/>
+                            <PasswordBox x:Name="ServicePasswordBox" Padding="8,6" Margin="0,0,0,10" PasswordChanged="ServicePasswordBox_PasswordChanged" AutomationProperties.Name="Service password" ToolTip="The password of the web page of the service. Leave it empty to use the remembered one"/>
+                            <CheckBox Style="{StaticResource Switch}" Content="Remember the password" IsChecked="{Binding Remember}" Margin="0,0,0,12" ToolTip="Keeps it encrypted for your Windows user, to connect when the application opens"/>
+                            <TextBlock Text="{Binding Status}" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="{Binding Status, Converter={StaticResource HasValue}}"/>
+                            <WrapPanel>
+                                <Button Content="Connect" IsDefault="True" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectCommand}" ToolTip="Shows the traces of this service"/>
+                                <Button Content="Back to this computer" Style="{StaticResource Button}" Command="{Binding DisconnectCommand}" Visibility="{Binding IsRemote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" ToolTip="Shows again the traces this application receives"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+                <StackPanel Orientation="Horizontal">
+                    <StackPanel.Resources>
+                        <Style TargetType="TextBlock"><Setter Property="Foreground" Value="White"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+                        <!-- The two modes, as one switch with two sides -->
+                        <Style x:Key="ModeButton" TargetType="RadioButton">
+                            <Setter Property="Foreground" Value="#C9D3DC"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="RadioButton">
+                                        <Border x:Name="Side" Background="Transparent" CornerRadius="5" Padding="16,5">
+                                            <TextBlock x:Name="Text" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" FontWeight="SemiBold" Margin="0"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Side" Property="Background" Value="White"/><Setter TargetName="Text" Property="Foreground" Value="#22303C"/></Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Text" Property="Foreground" Value="White"/></Trigger>
+                                            <MultiTrigger>
+                                                <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/><Condition Property="IsChecked" Value="True"/></MultiTrigger.Conditions>
+                                                <Setter TargetName="Text" Property="Foreground" Value="#22303C"/>
+                                            </MultiTrigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Side" Property="BorderBrush" Value="White"/><Setter TargetName="Side" Property="BorderThickness" Value="1"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </StackPanel.Resources>
+                    <Border Background="#2E3E4C" CornerRadius="7" Padding="3" Margin="0,0,20,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Content="Live" GroupName="Mode" Style="{StaticResource ModeButton}" IsChecked="{Binding IsLive, Mode=OneWay}" Command="{Binding ShowLiveCommand}" AutomationProperties.Name="Live mode"
+                                         ToolTip="Live mode: the traces as they arrive, in the tabs of the live pipeline"/>
+                            <RadioButton Content="Analysis" GroupName="Mode" Style="{StaticResource ModeButton}" IsChecked="{Binding IsAnalysis, Mode=OneWay}" Command="{Binding ShowAnalysisCommand}" AutomationProperties.Name="Analysis mode"
+                                         ToolTip="Analysis mode: the stored traces, with SQL, AI and the analysis pipeline. The reception goes on meanwhile"/>
+                        </StackPanel>
+                    </Border>
 
-        <!-- Top Toolbar -->
-        <Border Grid.Row="0" Background="#2D3436" Padding="15,10">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Title -->
-                <TextBlock Text="SyslogHmi" FontSize="18" Foreground="White" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,30,0"/>
+                    <!-- Live -->
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsLive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding ConnectionViewModel.IsLocal, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding PipelineText, Mode=OneWay}" Margin="0,0,14,0" MaxWidth="320" TextTrimming="CharacterEllipsis" ToolTip="The ports of the Input boxes of the live pipeline. Change them in the Pipeline tab"/>
+                            <Button Style="{StaticResource PrimaryButton}" Command="{Binding StartListeningCommand}" ToolTip="Starts receiving traces with the live pipeline">Start</Button>
+                            <Button Style="{StaticResource Button}" Command="{Binding StopListeningCommand}" ToolTip="Stops receiving and saves the traces that are waiting">Stop</Button>
+                        </StackPanel>
+                        <Button Style="{StaticResource Button}" Command="{Binding ClearMessagesCommand}" ToolTip="Empties the list of this tab. The stored traces are not deleted: you can still find them in Analysis">Clear list</Button>
+                        <Button Style="{StaticResource Button}" Command="{Binding SendRandomSyslogCommand}" Visibility="{Binding ConnectionViewModel.IsLocal, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" ToolTip="Sends 100 made-up traces to this application, to try it. They are stored like the others. Press Start first">Send test traces</Button>
+                    </StackPanel>
 
-                <!-- TCP Port -->
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center">
-                    <TextBlock Text="TCP Port:" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox Width="70" Padding="5" VerticalAlignment="Center" 
-                             Text="{Binding SelectedTcpPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <!-- Analysis -->
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsAnalysis, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding RunAnalysisCommand}" ToolTip="Reads the sources of the analysis pipeline and fills its results, files and databases">Run</Button>
+                        <Button Style="{StaticResource Button}" Command="{Binding CancelAnalysisCommand}" Visibility="{Binding IsAnalysing, Converter={StaticResource BoolToVisibility}}" ToolTip="Stops the analysis that is running">Cancel</Button>
+                        <TextBlock Text="{Binding AnalysisStatus}" MaxWidth="420" TextTrimming="CharacterEllipsis" Foreground="#C9D3DC" ToolTip="{Binding AnalysisStatus}"/>
+                    </StackPanel>
                 </StackPanel>
-
-                <!-- UDP Port -->
-                <StackPanel Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center">
-                    <TextBlock Text="UDP Port:" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBox Width="70" Padding="5" VerticalAlignment="Center" 
-                             Text="{Binding SelectedUdpPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                </StackPanel>
-
-                <!-- Start Button -->
-                <Button Content="START" Background="#27AE60" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding StartListeningCommand}"/>
-
-                <!-- Stop Button -->
-                <Button Content="STOP" Background="#E74C3C" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding StopListeningCommand}"/>
-
-                <!-- Clear Button -->
-                <Button Content="CLEAR" Background="#3498DB" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding ClearMessagesCommand}"/>
-
-                <!-- Send Random Syslog Button -->
-                <Button Content="SEND RANDOM" Background="#E67E22" Foreground="White" 
-                        Padding="15,8" Margin="0,0,5,0" FontWeight="Bold"
-                        Command="{Binding SendRandomSyslogCommand}"/>
-
-                <!-- Exit Button -->
-                <Button Content="EXIT" Background="#95A5A6" Foreground="White" 
-                        Padding="15,8" FontWeight="Bold"
-                        Command="{Binding ExitCommand}"/>
-
-                <!-- Status -->
-                <TextBlock Text="{Binding StatusMessage}" Foreground="White" 
-                          VerticalAlignment="Center" Margin="30,0,0,0" FontSize="11"/>
-
-                <!-- Message Count -->
-                <TextBlock Foreground="White" VerticalAlignment="Center" Margin="30,0,0,0">
-                    <Run Text="Total: "/>
-                    <Run Text="{Binding TotalMessagesReceived}"/>
-                </TextBlock>
-            </StackPanel>
+            </DockPanel>
         </Border>
 
-        <!-- Main Content -->
-        <Grid Grid.Row="1">
-            <TabControl>
-                <!-- Messages Tab -->
-                <TabItem Header="Messages" Background="White">
-                    <views:MessagesView/>
-                </TabItem>
+        <Border DockPanel.Dock="Bottom" Background="#ECF0F1" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,7">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource InkSoft}" ToolTip="Received since the application (or the service it shows) started, and stored in the database">
+                    <Run Text="{Binding TotalMessagesReceived, Mode=OneWay, StringFormat=N0}"/><Run Text=" received   ·   "/><Run Text="{Binding StoredCount, Mode=OneWay, StringFormat=N0}"/><Run Text=" stored"/>
+                </TextBlock>
+                <TextBlock Text="{Binding StorageWarning}" Foreground="{StaticResource Danger}" FontWeight="SemiBold" Margin="0,0,16,0" Visibility="{Binding StorageWarning, Converter={StaticResource HasValue}}"/>
+                <TextBlock Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
 
-                <!-- Color Rules Tab -->
-                <TabItem Header="Color Rules" Background="White">
-                    <views:ColorRulesView/>
-                </TabItem>
+        <ListBox DockPanel.Dock="Top" ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" Background="#ECF0F1" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}"
+                 Padding="10,6,10,0" AutomationProperties.Name="Tabs" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="ToolTip" Value="{Binding Hint}"/>
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                    <!-- Without them, WPF looks for the list of an item that has just left it -->
+                    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem">
+                                <Border x:Name="Tab" Padding="16,7" Margin="0,0,4,0" CornerRadius="6,6,0,0" Background="Transparent" Cursor="Hand">
+                                    <TextBlock x:Name="Text" Text="{Binding Title}" Foreground="{StaticResource InkSoft}"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tab" Property="Background" Value="White"/><Setter TargetName="Text" Property="Foreground" Value="{StaticResource Ink}"/><Setter TargetName="Text" Property="FontWeight" Value="SemiBold"/></Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Text" Property="Foreground" Value="{StaticResource Ink}"/></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ListBox.ItemContainerStyle>
+        </ListBox>
 
-                <!-- SQL Analysis Tab -->
-                <TabItem Header="SQL Analysis" Background="White">
-                    <views:SqlAnalysisView/>
-                </TabItem>
-            </TabControl>
-        </Grid>
-
-        <!-- Status Bar -->
-        <Border Grid.Row="2" Background="#ECF0F1" BorderBrush="#BDC3C7" BorderThickness="0,1,0,0" Padding="10">
+        <!-- SQL Analysis and AI Chat read the database chosen here -->
+        <Border DockPanel.Dock="Top" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="16,8" Visibility="{Binding ChoosesSource, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Status: " FontWeight="Bold"/>
-                <TextBlock Text="{Binding StatusMessage}"/>
-                <TextBlock Text=" | " Margin="10,0"/>
-                <TextBlock>
-                    <Run Text="Listening: "/>
-                    <Run Text="{Binding IsListening}"/>
-                </TextBlock>
+                <TextBlock Text="Database" Foreground="{StaticResource InkSoft}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <ComboBox ItemsSource="{Binding QueryChoices}" SelectedItem="{Binding SelectedQueryChoice}" DisplayMemberPath="Text" Style="{StaticResource Choice}" MinWidth="280" AutomationProperties.Name="Database to read"
+                          ToolTip="Where SQL Analysis and AI Chat read: the local database, or one of the SQLite files and SQL servers of the Source boxes of the analysis pipeline"/>
+                <TextBlock Text="{Binding SqlAnalysisViewModel.Dialect, StringFormat='Queries in {0}'}" Foreground="{StaticResource InkSoft}" VerticalAlignment="Center" Margin="12,0,0,0"/>
             </StackPanel>
         </Border>
-    </Grid>
+
+        <Grid>
+            <views:MessagesView x:Name="Traces" DataContext="{Binding SelectedTraceTab}" Visibility="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Is}, ConverterParameter=Traces}"/>
+            <ContentControl Content="{Binding PipelineViewModel}" Focusable="False" Visibility="{Binding CurrentPage, Converter={StaticResource Is}, ConverterParameter=Pipeline}">
+                <!-- Through a template its bindings never see the view model of the window -->
+                <ContentControl.ContentTemplate><DataTemplate><views:PipelineView/></DataTemplate></ContentControl.ContentTemplate>
+            </ContentControl>
+            <ContentControl Content="{Binding AnalysisPipelineViewModel}" Focusable="False" Visibility="{Binding CurrentPage, Converter={StaticResource Is}, ConverterParameter=AnalysisPipeline}">
+                <ContentControl.ContentTemplate><DataTemplate><views:PipelineView/></DataTemplate></ContentControl.ContentTemplate>
+            </ContentControl>
+            <views:ColorRulesView Visibility="{Binding CurrentPage, Converter={StaticResource Is}, ConverterParameter=ColorRules}"/>
+            <views:SqlAnalysisView x:Name="Sql" Visibility="{Binding CurrentPage, Converter={StaticResource Is}, ConverterParameter=Sql}"/>
+            <views:ChatView Visibility="{Binding CurrentPage, Converter={StaticResource Is}, ConverterParameter=Chat}"/>
+            <views:SettingsView Visibility="{Binding CurrentPage, Converter={StaticResource Is}, ConverterParameter=Settings}"/>
+        </Grid>
+    </DockPanel>
 </Window>

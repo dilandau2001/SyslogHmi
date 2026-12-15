@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
 	<TargetFramework>net10.0-windows</TargetFramework>
@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SyslogHmi\SyslogHmi.csproj" />
+    <ProjectReference Include="..\SyslogCore\SyslogCore.csproj" />
+    <ProjectReference Include="..\SyslogService\SyslogService.csproj" />
   </ItemGroup>
 
   <ItemGroup>

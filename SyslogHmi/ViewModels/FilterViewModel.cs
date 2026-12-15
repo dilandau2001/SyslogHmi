@@ -1,305 +1,236 @@
 using System;
-using SyslogHmi.Models;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
+using SyslogHmi.Models;
+using SyslogHmi.Services;
 
 namespace SyslogHmi.ViewModels
 {
     /// <summary>
-    /// Manages the visual state and business rules for filtering Syslog streams.
-    /// Exposes text match criteria, severity selections, timestamp ranges, and evaluates individual log entry validity.
+    /// Filters of a list of traces: text, severities, facilities and range of dates.
     /// </summary>
     public class FilterViewModel : ViewModelBase
     {
-        /// <summary>
-        /// Gets or sets the target string matching rules for log hostnames.
-        /// Supports multi-line input to track multiple hosts simultaneously.
-        /// </summary>
+        private string[] _hosts = [];
+        private string[] _apps = [];
+        private string[] _messages = [];
+        private bool _suspended;
+        private Func<SyslogMessage, bool> _matcher;
+
+        public FilterViewModel()
+        {
+            ClearFiltersCommand = new RelayCommand(_ => Change(Clear));
+            SelectAllFacilitiesCommand = new RelayCommand(_ => Change(() => Check(FacilityOptions, false)));
+
+            SeverityOptions = SeverityOptionViewModel.Severities(true);
+            FacilityOptions = SeverityOptionViewModel.Facilities(false);
+
+            foreach (var option in SeverityOptions) option.PropertyChanged += (_, _) => Notify();
+            foreach (var option in FacilityOptions)
+                option.PropertyChanged += (_, _) =>
+                {
+                    OnPropertyChanged(nameof(FacilitySummary));
+                    Notify();
+                };
+        }
+
+        /// <summary>Raised when the visible traces have to be calculated again.</summary>
+        public event EventHandler FiltersChanged;
+
+        /// <summary>Texts of the hostname, one per line. Any of them is enough.</summary>
         public string HostnameFilter
         {
             get;
-            set => SetProperty(ref field, value);
+            set { if (SetText(ref field, value, ref _hosts)) OnPropertyChanged(); }
         } = string.Empty;
 
-        /// <summary>
-        /// Gets or sets the target string matching rules for log application identifiers.
-        /// Supports multi-line input.
-        /// </summary>
+        /// <summary>Texts of the application name, one per line. Any of them is enough.</summary>
         public string AppNameFilter
         {
             get;
-            set => SetProperty(ref field, value);
+            set { if (SetText(ref field, value, ref _apps)) OnPropertyChanged(); }
         } = string.Empty;
 
-        /// <summary>
-        /// Gets or sets the text criteria to look for inside the core body contents of a Syslog entry.
-        /// Supports multi-line input.
-        /// </summary>
+        /// <summary>Texts of the message, one per line. Any of them is enough.</summary>
         public string MessageFilter
         {
             get;
-            set => SetProperty(ref field, value);
+            set { if (SetText(ref field, value, ref _messages)) OnPropertyChanged(); }
         } = string.Empty;
 
-        /// <summary>
-        /// Gets or sets a single selected priority value fallback filter.
-        /// </summary>
-        public int? SelectedSeverity
-        {
-            get;
-            set => SetProperty(ref field, value);
-        }
-
-        /// <summary>
-        /// Gets or sets the lower boundary date limit for log creation timestamps.
-        /// </summary>
+        /// <summary>First day, in local time.</summary>
         public DateTime? StartTime
         {
             get;
             set
             {
                 SetProperty(ref field, value);
-                ValidateTimeRange();
+                if (EndTime < value) EndTime = value;
+                Notify();
             }
-        } = null;
+        }
 
-        /// <summary>
-        /// Gets or sets the upper boundary date limit for log creation timestamps.
-        /// </summary>
+        /// <summary>Last day, in local time.</summary>
         public DateTime? EndTime
         {
             get;
             set
             {
-                SetProperty(ref field, value);
-                ValidateTimeRange();
+                // An end before the start would hide everything
+                SetProperty(ref field, value < StartTime ? StartTime : value);
+                Notify();
             }
-        } = null;
-
-        public int StartHour
-        {
-            get;
-            set => SetProperty(ref field, value);
-        }
-        public int StartMinute
-        {
-            get;
-            set => SetProperty(ref field, value);
         }
 
-        public int EndHour
+        public int StartHour { get; set { SetProperty(ref field, value); Notify(); } }
+        public int StartMinute { get; set { SetProperty(ref field, value); Notify(); } }
+        public int EndHour { get; set { SetProperty(ref field, value); Notify(); } } = 23;
+        public int EndMinute { get; set { SetProperty(ref field, value); Notify(); } } = 59;
+
+        public IReadOnlyList<int> Hours { get; } = Enumerable.Range(0, 24).ToList();
+        public IReadOnlyList<int> Minutes { get; } = Enumerable.Range(0, 60).ToList();
+
+        /// <summary>Severities; the unchecked ones are hidden.</summary>
+        public ObservableCollection<SeverityOptionViewModel> SeverityOptions { get; }
+
+        /// <summary>Facilities; with none checked all are shown.</summary>
+        public ObservableCollection<SeverityOptionViewModel> FacilityOptions { get; }
+
+        /// <summary>Text of the closed facility list.</summary>
+        public string FacilitySummary
         {
-            get;
-            set => SetProperty(ref field, value);
-        }
-        public int EndMinute
-        {
-            get;
-            set => SetProperty(ref field, value);
-        }
-
-        // Dropdown tracking lists populate ranges automatically for view selection binding (00-23 hours, 00-59 minutes)
-        public ObservableCollection<int> Hours { get; } = new ObservableCollection<int>(Enumerable.Range(0, 24));
-        public ObservableCollection<int> Minutes { get; } = new ObservableCollection<int>(Enumerable.Range(0, 60));
-
-        /// <summary>
-        /// Gets or sets the list of active selectable severity visibility items on the dashboard view.
-        /// </summary>
-        public ObservableCollection<SeverityOptionViewModel> SeverityOptions { get; set; }
-
-        /// <summary>
-        /// Gets or sets the single active selected facility index filter constraint.
-        /// </summary>
-        public int? SelectedFacility
-        {
-            get;
-            set => SetProperty(ref field, value);
-        }
-
-        /// <summary>
-        /// Gets or sets a value indicating whether the target UI view-grid should lock auto-scrolling to the latest incoming item.
-        /// </summary>
-        public bool AutoScroll
-        {
-            get;
-            set => SetProperty(ref field, value);
-        } = true;
-
-        /// <summary>
-        /// Gets the command responsible for restoring all filter properties back to default open states.
-        /// </summary>
-        public ICommand ClearFiltersCommand { get; }
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="FilterViewModel"/> class.
-        /// </summary>
-        public FilterViewModel()
-        {
-            ClearFiltersCommand = new RelayCommand(_ => ClearFilters());
-
-            // Initialize the list collection with all priority configuration options checked by default
-            SeverityOptions =
-            [
-                new SeverityOptionViewModel() { Name = "Emergency", Tag = 0, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Alert", Tag = 1, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Critical", Tag = 2, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Error", Tag = 3, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Warning", Tag = 4, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Notice", Tag = 5, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Info", Tag = 6, IsChecked = true },
-                new SeverityOptionViewModel() { Name = "Debug", Tag = 7, IsChecked = true }
-            ];
-
-            // Subscribe directly to checkbox modifications to instantly trigger an update on the message list
-            foreach (var option in SeverityOptions)
+            get
             {
-                option.PropertyChanged += (_, e) => {
-                    if (e.PropertyName == nameof(SeverityOptionViewModel.IsChecked))
-                    {
-                        FiltersChanged?.Invoke(this, EventArgs.Empty);
-                    }
+                var names = FacilityOptions.Where(o => o.IsChecked).Select(o => o.Name).ToList();
+                return names.Count switch
+                {
+                    0 => "All",
+                    <= 3 => string.Join(", ", names),
+                    _ => $"{names.Count} selected"
                 };
             }
-
-            // Fallback global event hook: if any parameter on this view-model shifts, signal listeners to re-evaluate items
-            PropertyChanged += (_, _) => FiltersChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        /// <summary>
-        /// Notification hook raised whenever a UI state parameter shifts, informing consumer models to run a data refresh layout.
-        /// </summary>
-        public event EventHandler FiltersChanged;
+        public ICommand ClearFiltersCommand { get; }
+
+        /// <summary>Unchecks every facility, which shows them all.</summary>
+        public ICommand SelectAllFacilitiesCommand { get; }
+
+        /// <summary>True if the trace passes every filter.</summary>
+        public bool MatchesFilters(SyslogMessage message) => Matcher(message);
 
         /// <summary>
-        /// Resets all input filters back to baseline default structures.
+        /// The filters as they are now, ready for a million traces: it does not look at the options again, and several
+        /// threads can use it.
         /// </summary>
-        private void ClearFilters()
+        public Func<SyslogMessage, bool> Matcher
         {
-            HostnameFilter = string.Empty;
-            AppNameFilter = string.Empty;
-            MessageFilter = string.Empty;
-            SelectedSeverity = null;
-            SelectedFacility = null;
-            AutoScroll = true;
-            StartTime = null;
-            EndTime = null;
-
-            foreach (var severityOptionViewModel in SeverityOptions)
+            get
             {
-                severityOptionViewModel.IsChecked = true;
-            }
-        }
-
-        /// <summary>
-        /// Evaluates an incoming message packet against all structural rule sets.
-        /// </summary>
-        /// <param name="message">The message item payload to test.</param>
-        /// <returns><c>true</c> if the log satisfies all filtering rules; otherwise, <c>false</c>.</returns>
-        public bool MatchesFilters(SyslogMessage message)
-        {
-            // 1. Hostname processing (supports multi-line token arrays)
-            if (!string.IsNullOrWhiteSpace(HostnameFilter))
-            {
-                var hostLines = HostnameFilter
-                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                    .Select(line => line.Trim())
-                    .ToList();
-
-                if (hostLines.Count > 0)
-                {
-                    var matchesAnyHost = hostLines.Any(line =>
-                        message.Hostname != null &&
-                        message.Hostname.Contains(line, StringComparison.OrdinalIgnoreCase));
-
-                    if (!matchesAnyHost) return false;
-                }
-            }
-
-            // 2. Application tag processing
-            if (!string.IsNullOrWhiteSpace(AppNameFilter))
-            {
-                var appNames = AppNameFilter
-                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                    .Select(line => line.Trim())
-                    .ToList();
-
-                if (appNames.Count > 0)
-                {
-                    var matchesAnyHost = appNames.Any(line =>
-                        message.AppName != null &&
-                        message.AppName.Contains(line, StringComparison.OrdinalIgnoreCase));
-
-                    if (!matchesAnyHost) return false;
-                }
-            }
-
-            // 3. Message contextual body processing
-            if (!string.IsNullOrWhiteSpace(MessageFilter))
-            {
-                var messages = MessageFilter
-                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                    .Select(line => line.Trim())
-                    .ToList();
-
-                if (messages.Count > 0)
-                {
-                    var matchesAnyHost = messages.Any(line =>
-                        message.Message != null &&
-                        message.Message.Contains(line, StringComparison.OrdinalIgnoreCase));
-
-                    if (!matchesAnyHost) return false;
-                }
-            }
-
-            // 4. Severity multi-checkbox flag lookup evaluation
-            var option = SeverityOptions.FirstOrDefault(o => o.Tag == (int)message.Severity);
-            if (option != null && !option.IsChecked)
-            {
-                return false; // If the restriction option object is explicitly unchecked, hide the message
-            }
-
-            // 5. Facility classification verification
-            if (SelectedFacility.HasValue && (int)message.Facility != SelectedFacility.Value)
-                return false;
-
-            // 6. Chronological baseline timestamp validation
-            if (StartTime.HasValue)
-            {
-                var fullStart = GetCombinedDate(StartTime, StartHour, StartMinute);
-                if (message.Timestamp < fullStart) return false;
-            }
-
-            // 7. Chronological ceiling timestamp validation
-            if (EndTime.HasValue)
-            {
-                var fullEnd = GetCombinedDate(EndTime, EndHour, EndMinute);
-                if (message.Timestamp > fullEnd) return false;
-            }
-
-            return true; // Pass through: item meets all criteria conditions successfully
-        }
-
-        /// <summary>
-        /// Guards validation invariants preventing anomalies where an ending point precedes a start parameter.
-        /// </summary>
-        private void ValidateTimeRange()
-        {
-            if (StartTime.HasValue && EndTime.HasValue && EndTime.Value < StartTime.Value)
-            {
-                // If a user sets a concluding date prior to the initialization date, force clamp them to match
-                EndTime = StartTime;
-                OnPropertyChanged(nameof(EndTime));
+                if (_matcher != null) return _matcher;
+                var (hosts, apps, messages, start, end) = (_hosts, _apps, _messages, StartUtc, EndUtc);
+                var severities = ~Bits(SeverityOptions.Where(o => !o.IsChecked));
+                var facilities = Bits(FacilityOptions.Where(o => o.IsChecked));
+                if (facilities == 0) facilities = ulong.MaxValue;
+                return _matcher = m =>
+                    (severities & Bit((int)m.Severity)) != 0 && (facilities & Bit((int)m.Facility)) != 0 &&
+                    !(m.Timestamp < start) && !(m.Timestamp >= end) &&
+                    Any(hosts, m.Hostname) && Any(apps, m.AppName) && Any(messages, m.Message);
             }
         }
 
-        /// <summary>
-        /// Compiles a combined structured timestamp struct by merging separate date pickers and numerical hour/minute dropdown selections.
-        /// </summary>
-        private DateTime GetCombinedDate(DateTime? date, int hour, int minute)
+        private static ulong Bits(IEnumerable<SeverityOptionViewModel> options) => options.Aggregate(0UL, (bits, option) => bits | Bit(option.Tag));
+
+        /// <summary>One bit for each severity or facility; the unknown one is -1.</summary>
+        private static ulong Bit(int value) => 1UL << (value + 1);
+
+        /// <summary>The same filters as a query over everything stored, not only what is loaded in the list.</summary>
+        public string ToSql(int limit) => new TraceFilter
         {
-            if (!date.HasValue) return DateTime.MinValue;
-            return new DateTime(date.Value.Year, date.Value.Month, date.Value.Day, hour, minute, 0);
+            Hosts = _hosts,
+            Apps = _apps,
+            Messages = _messages,
+            HiddenSeverities = SeverityOptions.Where(o => !o.IsChecked).Select(o => o.Tag).ToList(),
+            Facilities = FacilityOptions.Where(o => o.IsChecked).Select(o => o.Tag).ToList(),
+            FromUtc = StartUtc,
+            ToUtc = EndUtc
+        }.ToSql(limit);
+
+        /// <summary>Puts the filters of the last run.</summary>
+        public void Load(FilterSettings settings) => Change(() =>
+        {
+            HostnameFilter = settings.Hostname;
+            AppNameFilter = settings.AppName;
+            MessageFilter = settings.Message;
+            foreach (var option in SeverityOptions) option.IsChecked = !settings.HiddenSeverities.Contains(option.Tag);
+            foreach (var option in FacilityOptions) option.IsChecked = settings.Facilities.Contains(option.Tag);
+        });
+
+        /// <summary>The filters, to keep them for the next run.</summary>
+        public FilterSettings Save() => new()
+        {
+            Hostname = HostnameFilter,
+            AppName = AppNameFilter,
+            Message = MessageFilter,
+            HiddenSeverities = SeverityOptions.Where(o => !o.IsChecked).Select(o => o.Tag).ToList(),
+            Facilities = FacilityOptions.Where(o => o.IsChecked).Select(o => o.Tag).ToList()
+        };
+
+        private DateTime? StartUtc => StartTime?.Date.AddHours(StartHour).AddMinutes(StartMinute).ToUniversalTime();
+
+        /// <summary>The minute chosen as the end is included.</summary>
+        private DateTime? EndUtc => EndTime?.Date.AddHours(EndHour).AddMinutes(EndMinute + 1).ToUniversalTime();
+
+        private void Clear()
+        {
+            HostnameFilter = AppNameFilter = MessageFilter = string.Empty;
+            StartTime = EndTime = null;
+            StartHour = StartMinute = 0;
+            EndHour = 23;
+            EndMinute = 59;
+            Check(SeverityOptions, true);
+            Check(FacilityOptions, false);
+        }
+
+        private static void Check(IEnumerable<SeverityOptionViewModel> options, bool value)
+        {
+            foreach (var option in options) option.IsChecked = value;
+        }
+
+        /// <summary>Several changes with a single notification: each one goes through all the loaded traces.</summary>
+        private void Change(Action action)
+        {
+            _suspended = true;
+            try { action(); }
+            finally { _suspended = false; }
+            Notify();
+        }
+
+        private void Notify()
+        {
+            _matcher = null;
+            if (!_suspended) FiltersChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private bool SetText(ref string field, string value, ref string[] lines)
+        {
+            value ??= string.Empty;
+            if (field == value) return false;
+            field = value;
+            lines = value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Notify();
+            return true;
+        }
+
+        private static bool Any(string[] lines, string value)
+        {
+            if (lines.Length == 0) return true;
+            if (value == null) return false;
+            foreach (var line in lines)
+                if (value.Contains(line, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
     }
 }

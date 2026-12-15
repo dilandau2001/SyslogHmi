@@ -48,18 +48,35 @@ jobs:
     - name: Publish Application
       run: dotnet publish ${{ env.Main_Project_Path }} --configuration ${{ matrix.configuration }} --output ./publish_output --no-build
 
-    # 5. Empaqueta el resultado en un archivo ZIP
-    - name: Create Zip Archive
-      shell: pwsh
-      run: Compress-Archive -Path ./publish_output/* -DestinationPath ./SyslogHmi_v1.0.0.zip
-
-    # 6. Publica en la sección de Releases de GitHub de forma automática
-    - name: Create GitHub Release
+    # 5. La version sale del csproj; si ya tiene release no se publica otra vez
+    - name: Read version
+      id: version
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       shell: pwsh
       run: |
-        gh release create v1.0.0 ./SyslogHmi_v1.0.0.zip `
-          --title "Version 1.0.0 (Initial Release)" `
-          --notes "First official release of SyslogHmi built on .NET 10." `
+        $version = dotnet msbuild ${{ env.Main_Project_Path }} -getProperty:Version
+        $tags = @(gh release list --limit 200 --json tagName --jq '.[].tagName')
+        if ($LASTEXITCODE -ne 0) { throw "Could not read the releases" }
+        $isNew = $tags -notcontains "v$version"
+        "version=$version" >> $env:GITHUB_OUTPUT
+        "new=$("$isNew".ToLower())" >> $env:GITHUB_OUTPUT
+
+    # 6. Empaqueta el resultado en un archivo ZIP
+    - name: Create Zip Archive
+      if: steps.version.outputs.new == 'true'
+      shell: pwsh
+      run: Compress-Archive -Path ./publish_output/* -DestinationPath ./DilanSyslogHmi_v${{ steps.version.outputs.version }}.zip
+
+    # 7. Publica en la sección de Releases de GitHub de forma automática
+    - name: Create GitHub Release
+      if: steps.version.outputs.new == 'true'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VERSION: ${{ steps.version.outputs.version }}
+      shell: pwsh
+      run: |
+        gh release create "v$env:VERSION" "./DilanSyslogHmi_v$env:VERSION.zip" `
+          --title "DilanSyslogHmi $env:VERSION" `
+          --generate-notes `
           --target master

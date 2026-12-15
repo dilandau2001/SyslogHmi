@@ -1,278 +1,258 @@
 <UserControl x:Class="SyslogHmi.Views.ColorRulesView"
-             x:Name="Root"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:converters="clr-namespace:SyslogHmi.Converters"
-             mc:Ignorable="d"
-             Background="White">
-    <UserControl.Resources>
-        <converters:FriendlyColorNameToBrushConverter x:Key="ColorNameToBrushConverter"/>
-    </UserControl.Resources>
-
-    <Grid>
+             xmlns:vm="clr-namespace:SyslogHmi.ViewModels"
+             Background="{StaticResource Page}">
+    <Grid DataContext="{Binding ColorRuleViewModel}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="280" MinWidth="280"/>
+            <ColumnDefinition Width="400" MinWidth="300"/>
             <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="*" MinWidth="420"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Rules List -->
-		<Border Grid.Column="0" BorderBrush="#E0E0E0" BorderThickness="0,0,1,0" Padding="12" Background="#F5F6FA">
-			<Grid>
-				<Grid.RowDefinitions>
-					<RowDefinition Height="Auto"/>
-					<!-- 0: Título y Botón Añadir -->
-					<RowDefinition Height="*"/>
-					<!-- 1: Lista de Reglas de 2 Líneas -->
-					<RowDefinition Height="Auto"/>
-					<!-- 2: Botones de Control (Subir/Bajar/Eliminar) -->
-				</Grid.RowDefinitions>
+        <!-- Rules -->
+        <DockPanel Margin="16,16,10,16">
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+                <TextBlock Text="Color rules" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                <Button Content="+ New rule" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Margin="0" Command="{Binding NewRuleCommand}"
+                        ToolTip="Empties the editor to write a new rule. Changes that are not saved are lost"/>
+            </Grid>
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="0,0,0,12" Text="The first rule that matches a trace gives it its colors. Order them by importance."/>
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource HasValue}}"/>
 
-				<!-- Cabecera: Título y Botón "Nueva Regla" juntos -->
-				<Grid Grid.Row="0" Margin="0,0,0,12">
-					<Grid.ColumnDefinitions>
-						<ColumnDefinition Width="*"/>
-						<ColumnDefinition Width="Auto"/>
-					</Grid.ColumnDefinitions>
-					<TextBlock Grid.Column="0" Text="Coloring Rules" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Foreground="#2D3436"/>
-					<Button Grid.Column="1" Content="+ New Rule" Background="#27AE60" Foreground="White" Padding="12,5" FontWeight="Bold" BorderThickness="0"
-							Command="{Binding ColorRuleViewModel.NewRuleCommand}"/>
-				</Grid>
+            <ListBox x:Name="Rules" ItemsSource="{Binding ColorRules}" SelectedItem="{Binding SelectedRule}" BorderThickness="0" Background="Transparent"
+                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                        <Setter Property="ToolTip" Value="{Binding Summary, StringFormat='Click to edit. {0}'}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Frame" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Margin="0,0,4,8" Padding="12,10">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#A9B4C0"/></Trigger>
+                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsActive}" ToolTip="Turns the rule on or off without deleting it" AutomationProperties.Name="Active"
+                                      Command="{Binding DataContext.ToggleRuleCommand, ElementName=Rules}" CommandParameter="{Binding}"/>
+                            <StackPanel Grid.Column="1" Margin="8,0,6,0">
+                                <!-- The name is written with the colors of the rule: it is its own sample -->
+                                <Border CornerRadius="4" Padding="8,3" HorizontalAlignment="Left" Background="{Binding Format.BackgroundColor, Converter={StaticResource ColorBrush}}">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                                               Foreground="{Binding Format.ForegroundColor, Converter={StaticResource ColorBrush}}"/>
+                                </Border>
+                                <TextBlock Text="{Binding Summary, Mode=OneWay}" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70E;" ToolTip="Moves the rule up: it goes before the others" AutomationProperties.Name="Move up" Command="{Binding DataContext.MoveRuleUpCommand, ElementName=Rules}" CommandParameter="{Binding}"/>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE70D;" ToolTip="Moves the rule down: the ones above go first" AutomationProperties.Name="Move down" Command="{Binding DataContext.MoveRuleDownCommand, ElementName=Rules}" CommandParameter="{Binding}"/>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Makes a copy of the rule below it" AutomationProperties.Name="Duplicate" Command="{Binding DataContext.DuplicateRuleCommand, ElementName=Rules}" CommandParameter="{Binding}"/>
+                                <Button Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Deletes the rule at once. The traces are not deleted" AutomationProperties.Name="Delete" Command="{Binding DataContext.DeleteRuleCommand, ElementName=Rules}" CommandParameter="{Binding}"/>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
 
-				<!-- Lista de Reglas (Estructura optimizada de 2 líneas) -->
-				<ListBox Grid.Row="1" ItemsSource="{Binding ColorRuleViewModel.ColorRules}"
-						 SelectedItem="{Binding ColorRuleViewModel.SelectedRule}"
-						 BorderThickness="1" BorderBrush="#E0E0E0" Background="Transparent"
-						 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-					<ListBox.ItemTemplate>
-						<DataTemplate>
-							<Border BorderBrush="#E8ECEF" BorderThickness="0,0,0,1" Padding="10,8" Background="White">
-								<StackPanel>
-									<!-- Línea 1: Nombre de la Regla -->
-									<TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="#2D3436" Margin="0,0,0,6" TextTrimming="CharacterEllipsis"/>
+        <GridSplitter Grid.Column="1" Width="5" Background="{StaticResource Line}" HorizontalAlignment="Center" ToolTip="Drag to change the width of the list"/>
 
-									<!-- Línea 2: Background [Color] Foreground [Color] en la misma fila -->
-									<StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-										<!-- Componente Background -->
-										<TextBlock Text="Background" FontSize="11" Foreground="#95A5A6" VerticalAlignment="Center" Margin="0,0,6,0"/>
-										<Rectangle Width="14" Height="14" Fill="{Binding Format.BackgroundColor}" Stroke="#BDC3C7" StrokeThickness="1" RadiusX="2" RadiusY="2" VerticalAlignment="Center" Margin="0,0,16,0"/>
+        <!-- Editor -->
+        <DockPanel Grid.Column="2" DataContext="{Binding FormViewModel}" Margin="16,16,16,0">
+            <Border DockPanel.Dock="Bottom" Padding="0,12" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Save rule" Style="{StaticResource PrimaryButton}" Command="{Binding SaveRuleCommand}" ToolTip="Saves the rule and colors the traces with it"/>
+                    <Button Content="Cancel" Style="{StaticResource Button}" Command="{Binding CancelCommand}" ToolTip="Leaves the rule as it was and empties the editor"/>
+                    <TextBlock Text="{Binding Problem, Mode=OneWay}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
+            </Border>
 
-										<!-- Componente Foreground -->
-										<TextBlock Text="Foreground" FontSize="11" Foreground="#95A5A6" VerticalAlignment="Center" Margin="0,0,6,0"/>
-										<Rectangle Width="14" Height="14" Fill="{Binding Format.ForegroundColor}" Stroke="#BDC3C7" StrokeThickness="1" RadiusX="2" RadiusY="2" VerticalAlignment="Center"/>
-									</StackPanel>
-								</StackPanel>
-							</Border>
-						</DataTemplate>
-					</ListBox.ItemTemplate>
-					<ListBox.ItemContainerStyle>
-						<Style TargetType="ListBoxItem">
-							<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-							<Setter Property="Padding" Value="0"/>
-						</Style>
-					</ListBox.ItemContainerStyle>
-				</ListBox>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Editor" MaxWidth="820" HorizontalAlignment="Stretch" Margin="0,0,14,0">
+                    <TextBlock Text="{Binding Title, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,12"/>
 
-				<!-- Botones de Control Inferiores dispuestos horizontalmente -->
-				<Grid Grid.Row="2" Margin="0,12,0,0">
-					<Grid.ColumnDefinitions>
-						<ColumnDefinition Width="*"/>
-						<ColumnDefinition Width="*"/>
-						<ColumnDefinition Width="Auto"/>
-					</Grid.ColumnDefinitions>
+                    <TextBlock Text="Name (optional)" Style="{StaticResource Label}"/>
+                    <TextBox Text="{Binding RuleName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Margin="0,0,0,14" AutomationProperties.Name="Rule name"
+                             ToolTip="Name in the list of rules. If it is empty, the rule is named after its filters"/>
 
-					<!-- Botón Subir -->
-					<Button Grid.Column="0" Content="↑ Move up" Background="#3498DB" Foreground="White" Padding="6" Margin="0,0,4,0" BorderThickness="0"
-							Command="{Binding ColorRuleViewModel.MoveRuleUpCommand}"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="When a trace passes all these filters" Style="{StaticResource Heading}"/>
+                            <ItemsControl ItemsSource="{Binding Filters}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8" Background="{StaticResource Page}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="90"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Field.Name, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,6,0,0" ToolTip="{Binding Field.Hint, Mode=OneWay}"/>
 
-					<!-- Botón Bajar -->
-					<Button Grid.Column="1" Content="↓ Move down" Background="#3498DB" Foreground="White" Padding="6" Margin="4,0,4,0" BorderThickness="0"
-							Command="{Binding ColorRuleViewModel.MoveRuleDownCommand}"/>
+                                                <!-- Severity and facility: values to check -->
+                                                <ItemsControl Grid.Column="1" ItemsSource="{Binding Options}" Visibility="{Binding HasOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Margin="0,2,0,-6">
+                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate><DataTemplate><CheckBox Style="{StaticResource Chip}" Content="{Binding Name}" IsChecked="{Binding IsChecked}" ToolTip="{Binding Hint}"/></DataTemplate></ItemsControl.ItemTemplate>
+                                                </ItemsControl>
 
-					<!-- Botón Eliminar -->
-					<Button Grid.Column="2" Content="Delete" Background="#E74C3C" Foreground="White" Padding="12,6" Margin="4,0,0,0" FontWeight="Bold" BorderThickness="0"
-							Command="{Binding ColorRuleViewModel.DeleteRuleCommand}"/>
-				</Grid>
-			</Grid>
-		</Border>
+                                                <!-- The rest: comparison with a text -->
+                                                <Grid Grid.Column="1" Visibility="{Binding IsText, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="140"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <ComboBox ItemsSource="{x:Static vm:RuleFilterViewModel.Comparisons}" DisplayMemberPath="Name" SelectedValuePath="Value" SelectedValue="{Binding Comparison}" Margin="0,0,8,0"
+                                                              Style="{StaticResource Choice}" AutomationProperties.Name="Comparison" ToolTip="How the text is compared with the field"/>
+                                                    <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Field.Name, Mode=OneWay}">
+                                                        <TextBox.Style>
+                                                            <Style TargetType="TextBox" BasedOn="{StaticResource Input}">
+                                                                <Setter Property="ToolTip" Value="{Binding Field.Hint, Mode=OneWay}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Comparison}" Value="RegexMatch">
+                                                                        <Setter Property="ToolTip" Value="Regular expression of .NET. Example: (timeout|refused) after \d+ ms"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBox.Style>
+                                                    </TextBox>
+                                                    <CheckBox Grid.Column="2" Style="{StaticResource Chip}" Content="Aa" IsChecked="{Binding CaseSensitive}" ToolTip="Checked: upper and lower case have to be the same" AutomationProperties.Name="Match case" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                </Grid>
 
-        <!-- Separator -->
-        <GridSplitter Grid.Column="1" Width="5" Background="#D0D0D0" HorizontalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding FixedText, Mode=OneWay}" Visibility="{Binding IsFixed, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Center" TextWrapping="Wrap" ToolTip="This filter cannot be changed here, only removed. Saving the rule keeps it"/>
 
-        <!-- Form Area -->
-		<ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
-			<Border Padding="20">
-				<Grid DataContext="{Binding ColorRuleViewModel.FormViewModel}">
-					<Grid.RowDefinitions>
-						<RowDefinition Height="Auto"/>
-						<!-- 0: Título Principal -->
-						<RowDefinition Height="Auto"/>
-						<!-- 1: Nombre de la Regla -->
-						<RowDefinition Height="Auto"/>
-						<!-- 2: Grupo de Condiciones -->
-						<RowDefinition Height="Auto"/>
-						<!-- 3: Grupo de Formato (Colores) -->
-						<RowDefinition Height="Auto"/>
-						<!-- 4: Botones de Acción -->
-					</Grid.RowDefinitions>
+                                                <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE711;" VerticalAlignment="Top" Margin="6,0,0,0" ToolTip="Removes this filter from the rule" AutomationProperties.Name="Remove filter"
+                                                        Command="{Binding DataContext.RemoveFilterCommand, ElementName=Editor}" CommandParameter="{Binding}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
 
-					<!-- Título Principal -->
-                    <TextBlock Grid.Row="0" Text="{Binding RuleName, StringFormat='Editar Regla', FallbackValue='Nueva Regla'}"
-							   FontSize="16" FontWeight="Bold" Foreground="#2D3436" Margin="0,0,0,20"/>
+                            <Border HorizontalAlignment="Left" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Background="{StaticResource Surface}">
+                                <Menu Background="Transparent">
+                                    <MenuItem x:Name="AddFilter" Header="+ Add filter" Padding="12,6" FontWeight="SemiBold" Foreground="{StaticResource Ink}" ItemsSource="{Binding FilterMenu}"
+                                              ToolTip="Adds a filter on severity, facility, hostname, application, message... Combine as many as you need">
+                                        <MenuItem.ItemContainerStyle>
+                                            <Style TargetType="MenuItem">
+                                                <Setter Property="Header" Value="{Binding Name}"/>
+                                                <Setter Property="ToolTip" Value="{Binding Hint}"/>
+                                                <Setter Property="Command" Value="{Binding Command}"/>
+                                                <Setter Property="FontWeight" Value="Normal"/>
+                                                <Setter Property="Padding" Value="4,5"/>
+                                                <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+                                            </Style>
+                                        </MenuItem.ItemContainerStyle>
+                                    </MenuItem>
+                                </Menu>
+                            </Border>
+                        </StackPanel>
+                    </Border>
 
-					<!-- Nombre de la Regla -->
-					<Grid Grid.Row="1" Margin="0,0,0,20">
-						<Grid.ColumnDefinitions>
-							<ColumnDefinition Width="100"/>
-							<ColumnDefinition Width="*"/>
-						</Grid.ColumnDefinitions>
-						<TextBlock Grid.Column="0" Text="Name:" VerticalAlignment="Center" FontWeight="Bold"/>
-						<TextBox Grid.Column="1" Text="{Binding RuleName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="8" Margin="10,0,0,0"/>
-					</Grid>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Show it like this" Style="{StaticResource Heading}"/>
 
-					<!-- ================= GRUPO 1: CONDICIONES DE FILTRADO (FILAS HORIZONTALES) ================= -->
-					<Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E0E0E0" BorderThickness="5" CornerRadius="4" Padding="15" Margin="0,0,0,20">
-						<StackPanel>
-							<TextBlock Text="Filter conditions" FontSize="13" FontWeight="Bold" Foreground="#2D3436" Margin="0,0,0,15"/>
+                            <Border CornerRadius="6" Padding="12,9" Margin="0,0,0,14" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="{Binding Background, Converter={StaticResource ColorBrush}}" ToolTip="How a trace of this rule looks">
+                                <TextBlock FontFamily="Consolas" TextTrimming="CharacterEllipsis" Foreground="{Binding Foreground, Converter={StaticResource ColorBrush}}"
+                                           Text="2026-12-14 10:42:07   web-server-01   nginx   Connection refused by upstream">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsBold}" Value="True"><Setter Property="FontWeight" Value="Bold"/></DataTrigger>
+                                                <DataTrigger Binding="{Binding IsItalic}" Value="True"><Setter Property="FontStyle" Value="Italic"/></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Border>
 
-							<Grid>
-								<Grid.RowDefinitions>
-									<RowDefinition Height="Auto"/>
-									<!-- Severidad -->
-									<RowDefinition Height="Auto"/>
-									<!-- Hostname -->
-									<RowDefinition Height="Auto"/>
-									<!-- Aplicación -->
-									<RowDefinition Height="Auto"/>
-									<!-- Facility -->
-									<RowDefinition Height="Auto"/>
-									<!-- Mensaje -->
-									<RowDefinition Height="Auto"/>
-									<!-- Process ID -->
-									<RowDefinition Height="Auto"/>
-									<!-- Message ID -->
-								</Grid.RowDefinitions>
-
-								<Grid.ColumnDefinitions>
-									<!-- Col 0: El CheckBox activador con ancho fijo para que todos arranquen alineados -->
-									<ColumnDefinition Width="140"/>
-									<!-- Col 1: El control de entrada (TextBox o ItemsControl) que estira -->
-									<ColumnDefinition Width="*"/>
-									<!-- Col 2: El CheckBox de Case Sensitive (opcional) -->
-									<ColumnDefinition Width="Auto"/>
-								</Grid.ColumnDefinitions>
-
-								<!-- Severidad -->
-								<CheckBox Grid.Row="0" Grid.Column="0" Content="Severity" IsChecked="{Binding SeverityFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,0,15"/>
-								<ItemsControl Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{Binding SeverityOptions}" IsEnabled="{Binding SeverityFilterEnabled}" VerticalAlignment="Center" Margin="10,0,0,15">
-									<ItemsControl.ItemsPanel>
-										<ItemsPanelTemplate>
-											<WrapPanel Orientation="Horizontal"/>
-										</ItemsPanelTemplate>
-									</ItemsControl.ItemsPanel>
-									<ItemsControl.ItemTemplate>
-										<DataTemplate>
-											<CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="0,0,15,0" VerticalAlignment="Center"/>
-										</DataTemplate>
-									</ItemsControl.ItemTemplate>
-								</ItemsControl>
-
-								<!-- Hostname -->
-								<CheckBox Grid.Row="1" Grid.Column="0" Content="Hostname" IsChecked="{Binding HostnameFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,0,15"/>
-								<TextBox Grid.Row="1" Grid.Column="1" Text="{Binding HostnameFilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6" IsEnabled="{Binding HostnameFilterEnabled}" VerticalAlignment="Center" Margin="10,0,15,15"/>
-								<CheckBox Grid.Row="1" Grid.Column="2" Content="Case Sensitive" IsChecked="{Binding HostnameCaseSensitive, Mode=TwoWay}" IsEnabled="{Binding HostnameFilterEnabled}" VerticalAlignment="Center" Margin="0,0,0,15"/>
-
-								<!-- Aplicación -->
-								<CheckBox Grid.Row="2" Grid.Column="0" Content="Application" IsChecked="{Binding AppNameFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,0,15"/>
-								<TextBox Grid.Row="2" Grid.Column="1" Text="{Binding AppNameFilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6" IsEnabled="{Binding AppNameFilterEnabled}" VerticalAlignment="Center" Margin="10,0,15,15"/>
-								<CheckBox Grid.Row="2" Grid.Column="2" Content="Case Sensitive" IsChecked="{Binding AppNameCaseSensitive, Mode=TwoWay}" IsEnabled="{Binding AppNameFilterEnabled}" VerticalAlignment="Center" Margin="0,0,0,15"/>
-
-								<!-- Facility -->
-								<CheckBox Grid.Row="3" Grid.Column="0" Content="Facility" IsChecked="{Binding FacilityFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,0,15"/>
-								<ItemsControl Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" ItemsSource="{Binding FacilityOptions}" IsEnabled="{Binding FacilityFilterEnabled}" VerticalAlignment="Center" Margin="10,0,0,15">
-									<ItemsControl.ItemsPanel>
-										<ItemsPanelTemplate>
-											<WrapPanel Orientation="Horizontal"/>
-										</ItemsPanelTemplate>
-									</ItemsControl.ItemsPanel>
-									<ItemsControl.ItemTemplate>
-										<DataTemplate>
-											<CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="0,0,15,4" VerticalAlignment="Center"
-													  IsEnabled="{Binding DataContext.FacilityFilterEnabled, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
-										</DataTemplate>
-									</ItemsControl.ItemTemplate>
-								</ItemsControl>
-
-								<!-- Mensaje -->
-								<CheckBox Grid.Row="4" Grid.Column="0" Content="Message" IsChecked="{Binding MessageFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,0,15"/>
-								<TextBox Grid.Row="4" Grid.Column="1" Text="{Binding MessageFilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6" IsEnabled="{Binding MessageFilterEnabled}" VerticalAlignment="Center" Margin="10,0,15,15" AcceptsReturn="False" TextWrapping="NoWrap"/>
-								<CheckBox Grid.Row="4" Grid.Column="2" Content="Case Sensitive" IsChecked="{Binding MessageCaseSensitive, Mode=TwoWay}" IsEnabled="{Binding MessageFilterEnabled}" VerticalAlignment="Center" Margin="0,0,0,15"/>
-
-								<!-- Process ID -->
-								<CheckBox Grid.Row="5" Grid.Column="0" Content="Process ID" IsChecked="{Binding PidFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,0,15"/>
-								<TextBox Grid.Row="5" Grid.Column="1" Text="{Binding PidFilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6" IsEnabled="{Binding PidFilterEnabled}" VerticalAlignment="Center" Margin="10,0,15,15" Grid.ColumnSpan="2"/>
-
-								<!-- Message ID -->
-								<CheckBox Grid.Row="6" Grid.Column="0" Content="Message ID" IsChecked="{Binding MsgIdFilterEnabled, Mode=TwoWay}" FontWeight="Bold" VerticalAlignment="Center"/>
-								<TextBox Grid.Row="6" Grid.Column="1" Text="{Binding MsgIdFilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="6" IsEnabled="{Binding MsgIdFilterEnabled}" VerticalAlignment="Center" Margin="10,0,15,0" Grid.ColumnSpan="2"/>
-							</Grid>
-						</StackPanel>
-					</Border>
-
-					<!-- ================= GRUPO 2: FORMATO VISUAL (COLORES) ================= -->
-					<Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E0E0E0" BorderThickness="5" CornerRadius="4" Padding="15" Margin="0,0,0,20">
-						<StackPanel>
-							<TextBlock Text="Filter Style" FontSize="13" FontWeight="Bold" Foreground="#2D3436" Margin="0,0,0,15"/>
-
-							<StackPanel Orientation="Horizontal">
-								<!-- Lado del Fondo -->
-								<StackPanel Orientation="Horizontal" Margin="0,0,30,0">
-									<TextBlock Text="Fondo:" VerticalAlignment="Center" FontWeight="Bold" Width="50"/>
-									<ComboBox ItemsSource="{Binding AvailableColorItems}"
-											  SelectedValuePath="Name" SelectedValue="{Binding SelectedBackgroundColor, Mode=TwoWay}"
-											  Padding="6" Width="180">
-										<ComboBox.ItemTemplate>
-											<DataTemplate>
-												<StackPanel Orientation="Horizontal">
-													<Rectangle Width="16" Height="16" Fill="{Binding ColorBrush}" Stroke="#999" StrokeThickness="1" Margin="0,0,8,0"/>
-													<TextBlock Text="{Binding Name}" ToolTip="{Binding Name}"/>
-												</StackPanel>
-											</DataTemplate>
-										</ComboBox.ItemTemplate>
-									</ComboBox>
-								</StackPanel>
-
-								<!-- Lado del Texto -->
-								<StackPanel Orientation="Horizontal">
-									<TextBlock Text="Texto:" VerticalAlignment="Center" FontWeight="Bold" Width="50"/>
-									<ComboBox ItemsSource="{Binding AvailableColorItems}"
-											  SelectedValuePath="Name" SelectedValue="{Binding SelectedForegroundColor, Mode=TwoWay}"
-											  Padding="6" Width="180">
-										<ComboBox.ItemTemplate>
-											<DataTemplate>
-												<StackPanel Orientation="Horizontal">
-													<Rectangle Width="16" Height="16" Fill="{Binding ColorBrush}" Stroke="#999" StrokeThickness="1" Margin="0,0,8,0"/>
-													<TextBlock Text="{Binding Name}" ToolTip="{Binding Name}"/>
-												</StackPanel>
-											</DataTemplate>
-										</ComboBox.ItemTemplate>
-									</ComboBox>
-								</StackPanel>
-							</StackPanel>
-						</StackPanel>
-					</Border>
-
-					<!-- Botones inferiores de Guardar / Cancelar -->
-					<StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Center">
-						<Button Content="Guardar" Background="#27AE60" Foreground="White" Padding="20,8" Margin="0,0,10,0" FontWeight="Bold"
-								Command="{Binding SaveRuleCommand}"/>
-						<Button Content="Cancelar" Background="#95A5A6" Foreground="White" Padding="15,8"
-								Command="{Binding CancelCommand}"/>
-					</StackPanel>
-				</Grid>
-			</Border>
-		</ScrollViewer>
+                            <Grid>
+                                <Grid.Resources>
+                                    <!-- A color of the palette. The chosen one has a thick border: Tag is the color of the rule -->
+                                    <Style x:Key="Swatch" TargetType="Button">
+                                        <Setter Property="Width" Value="24"/>
+                                        <Setter Property="Height" Value="24"/>
+                                        <Setter Property="Margin" Value="0,0,5,5"/>
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="ToolTip" Value="{Binding StringFormat='Use {0}'}"/>
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding}"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Ring" CornerRadius="6" BorderThickness="1" BorderBrush="#B8C1CB" Background="{StaticResource Surface}">
+                                                        <Border x:Name="Fill" CornerRadius="5" Background="{Binding Converter={StaticResource ColorBrush}}"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Ink}"/></Trigger>
+                                                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Ink}"/></Trigger>
+                                                        <DataTrigger Value="True">
+                                                            <DataTrigger.Binding>
+                                                                <MultiBinding Converter="{StaticResource SameText}">
+                                                                    <Binding/>
+                                                                    <Binding Path="Tag" RelativeSource="{RelativeSource Self}"/>
+                                                                </MultiBinding>
+                                                            </DataTrigger.Binding>
+                                                            <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                                            <Setter TargetName="Ring" Property="BorderThickness" Value="2"/>
+                                                            <Setter TargetName="Fill" Property="Margin" Value="2"/>
+                                                            <Setter TargetName="Fill" Property="CornerRadius" Value="2"/>
+                                                        </DataTrigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </Grid.Resources>
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Background" Style="{StaticResource Label}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Border Width="30" CornerRadius="6" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="{Binding Background, Converter={StaticResource ColorBrush}}" Margin="0,0,8,0" ToolTip="Background of this rule"/>
+                                        <TextBox Text="{Binding Background, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="110" AutomationProperties.Name="Background color" ToolTip="Background color. Format: #RRGGBB, for example #FFF3D6, or a name such as Yellow"/>
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Palette}">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel MaxWidth="290" HorizontalAlignment="Left"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate><Button Style="{StaticResource Swatch}" Tag="{Binding DataContext.Background, ElementName=Editor}" Command="{Binding DataContext.SetBackgroundCommand, ElementName=Editor}" CommandParameter="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Text" Style="{StaticResource Label}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Border Width="30" CornerRadius="6" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="{Binding Foreground, Converter={StaticResource ColorBrush}}" Margin="0,0,8,0" ToolTip="Text color of this rule"/>
+                                        <TextBox Text="{Binding Foreground, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="110" AutomationProperties.Name="Text color" ToolTip="Text color. Format: #RRGGBB, for example #8A5300, or a name such as Black"/>
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Palette}">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel MaxWidth="290" HorizontalAlignment="Left"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate><Button Style="{StaticResource Swatch}" Tag="{Binding DataContext.Foreground, ElementName=Editor}" Command="{Binding DataContext.SetForegroundCommand, ElementName=Editor}" CommandParameter="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <CheckBox Style="{StaticResource Chip}" Content="Bold" FontWeight="Bold" IsChecked="{Binding IsBold}" ToolTip="Shows the traces in bold"/>
+                                <CheckBox Style="{StaticResource Chip}" Content="Italic" FontStyle="Italic" IsChecked="{Binding IsItalic}" ToolTip="Shows the traces in italic"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
     </Grid>
 </UserControl>

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DilanSyslogHmi</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <form id="login" class="card" hidden>
+    <h1>DilanSyslogHmi</h1>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required title="The password written when the service was installed"></label>
+    <button class="primary" title="Opens the traces">Enter</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+
+  <div id="app" hidden>
+    <header>
+      <h1>DilanSyslogHmi</h1>
+      <nav>
+        <button data-tab="traces" title="The traces as they arrive, with filters">Messages</button>
+        <button data-tab="rules" title="Colors for the traces that meet what you choose">Color Rules</button>
+        <button data-tab="sql" title="SQL queries over all the stored traces">SQL Analysis</button>
+        <button data-tab="storage" title="How long the traces stay, and what happens to the old ones">Storage</button>
+      </nav>
+      <button id="logout" title="Closes the session in this browser">Log out</button>
+    </header>
+
+    <main id="traces" hidden>
+      <form id="filters">
+        <label>Hostname <textarea name="host" rows="2" title="One text per line, at least one has to be in the hostname. Example: web-server"></textarea></label>
+        <label>Application <textarea name="app" rows="2" title="One text per line, at least one has to be in the application. Example: nginx"></textarea></label>
+        <label>Message <textarea name="message" rows="2" title="One text per line, at least one has to be in the message. Example: timeout"></textarea></label>
+        <fieldset><legend>Severities</legend><div id="severities" class="checks"></div></fieldset>
+        <details><summary title="With none checked, all are shown">Facility: <span id="facility-summary">All</span></summary><div id="facilities" class="checks"></div></details>
+        <label>From <input name="from" type="datetime-local" title="First date of the trace to show, in your local time. Empty: from the beginning"></label>
+        <label>To <input name="to" type="datetime-local" title="Last date of the trace to show, in your local time. Empty: until now"></label>
+        <button type="reset" title="Removes every filter">Reset filters</button>
+      </form>
+      <section>
+        <div class="bar">
+          <select id="view" title="Stored traces: searched in the database with the filters. A tab of the pipeline: the last traces that went to it, kept by the service" hidden></select>
+          <label class="check" title="Adds the new traces as they arrive"><input id="live" type="checkbox" checked> Live</label>
+          <button id="import" title="Adds the traces of a CSV file captured somewhere else. The first line has to be the names of the columns: Timestamp, Hostname, AppName, Severity, Facility, Message...">Import CSV...</button>
+          <input id="file" type="file" accept=".csv,.gz,.tsv,.txt" hidden>
+          <select id="export" title="Saves the traces that pass the filters, at most the last 200,000">
+            <option value="">Export...</option><option value="csv">CSV</option><option value="json">JSON lines</option><option value="text">Original text</option>
+          </select>
+          <span id="traces-status" role="status"></span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Time Stamp<th>Hostname<th>App<th>Severity<th>Facility<th>Message</tr></thead>
+            <tbody id="trace-rows"></tbody>
+          </table>
+          <button id="older" title="Loads the traces stored before these">Load older</button>
+        </div>
+        <div id="detail" hidden><button id="close-detail" title="Closes the detail" aria-label="Close the detail">✕</button><dl id="detail-fields"></dl><pre id="detail-text"></pre></div>
+      </section>
+    </main>
+
+    <main id="rules" hidden>
+      <section>
+        <div class="bar"><h2>Color rules</h2><button id="new-rule" class="primary" title="Empties the editor to write a new rule">+ New rule</button></div>
+        <p class="hint">The first rule that matches a trace gives it its colors. These are the rules of the service, apart from those of the application.</p>
+        <ul id="rule-list"></ul>
+      </section>
+      <form id="rule-form" class="card">
+        <h2 id="rule-title"></h2>
+        <label>Name (optional) <input id="rule-name" maxlength="200" title="If it is empty, the rule is named after its filters"></label>
+        <h3>When a trace passes all these filters</h3>
+        <div id="conditions"></div>
+        <select id="add-filter" title="Adds a filter. Combine as many as you need"><option value="">+ Add filter</option></select>
+        <h3>Show it like this</h3>
+        <p id="sample" title="How a trace of this rule looks">2026-01-31 10:42:07 &nbsp; web-server-01 &nbsp; nginx &nbsp; Connection refused by upstream</p>
+        <div class="bar">
+          <label>Background <input id="background" type="color" title="Background color of the traces"></label>
+          <label>Text <input id="foreground" type="color" title="Text color of the traces"></label>
+          <label class="check"><input id="bold" type="checkbox" title="Shows the traces in bold"> Bold</label>
+          <label class="check"><input id="italic" type="checkbox" title="Shows the traces in italic"> Italic</label>
+        </div>
+        <button class="primary" title="Saves the rule and colors the traces with it">Save rule</button>
+        <p id="rule-error" class="error" role="alert"></p>
+      </form>
+    </main>
+
+    <main id="sql" hidden>
+      <form id="sql-form">
+        <textarea id="query" rows="5" spellcheck="false" aria-label="SQL query" title="One SELECT query of SQLite over the table SyslogMessages. It can only read. The dates are UTC text like 2026-01-31T18:05:00Z. Ctrl+Enter runs it">SELECT Hostname, COUNT(*) AS Errors FROM SyslogMessages
+WHERE Severity BETWEEN 0 AND 3
+GROUP BY Hostname ORDER BY Errors DESC</textarea>
+        <div class="bar"><button class="primary" title="Runs the query. Also with Ctrl+Enter">Execute</button><span id="sql-status" role="status"></span></div>
+      </form>
+      <div class="scroll"><table><thead id="sql-head"></thead><tbody id="sql-rows"></tbody></table></div>
+    </main>
+
+    <main id="storage" hidden>
+      <form id="storage-form" class="card">
+        <h2>Storage</h2>
+        <ul id="storage-summary" class="hint"></ul>
+        <h3>Keep the traces</h3>
+        <p class="hint">Without limits, the database grows until the disk is full. With both, the first one reached applies. 0 is no limit.</p>
+        <div class="fields">
+          <label>Days to keep <input name="keepDays" type="number" min="0" max="36500" required title="Whole days since a trace arrived. The older ones leave the database. 0 keeps them for ever"></label>
+          <label>Largest size in MB <input name="maxSizeMb" type="number" min="0" max="2000000000" required title="From 100. Example: 10000 is about 10 GB. Above it, the oldest traces leave until a tenth is free. 0 for no limit"></label>
+          <label>Clean <select name="cleanEveryDays" title="How often the traces that are past their days leave"><option value="1">Every day</option><option value="7">Every week</option><option value="30">Every 30 days</option></select></label>
+          <label>At <select name="cleanHour" title="Local time of the service. Choose an hour with few traces"></select></label>
+        </div>
+        <h3>The old traces</h3>
+        <label class="check"><input name="archive" type="checkbox" title="Writes a CSV file for each day, which Import CSV can read back. Without this they are deleted for good"> Save them to files before they leave</label>
+        <div id="archive-fields">
+          <p class="hint">In <span id="archive-folder" title="It is chosen when the service is installed"></span></p>
+          <div class="fields">
+            <label>Compression <select name="compression" title="Compressed files end in .csv.gz"><option value="Best">Best: about 6 times smaller</option><option value="Fast">Fast: about 4 times smaller</option><option value="None">None: plain CSV</option></select></label>
+            <label>Days to keep the files <input name="keepArchivesDays" type="number" min="0" max="36500" required title="Whole days since the file was written. Then it is deleted for good. 0 keeps them for ever"></label>
+            <label>Their largest size in MB <input name="maxArchivesMb" type="number" min="0" max="2000000000" required title="From 100, for all of them together. Above it, the oldest ones are deleted for good. 0 for no limit"></label>
+          </div>
+        </div>
+        <div class="bar"><button class="primary" title="Saves these values, after asking you">Save</button><button id="clean" type="button" title="Applies the saved limits now, without waiting for the hour">Clean now</button><span id="storage-status" role="status"></span></div>
+      </form>
+    </main>
+
+    <footer><span id="problem" class="error" role="alert"></span><span id="state"></span><span id="counts" title="Received since the service started, and stored in its database"></span></footer>
+  </div>
+</body>
+</html>

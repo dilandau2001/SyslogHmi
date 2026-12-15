@@ -1,4 +1,4 @@
-﻿using SyslogHmi.Models;
+using SyslogHmi.Models;
 using SyslogHmi.Services;
 // ReSharper disable ClassNeverInstantiated.Global
 // ReSharper disable InvalidXmlDocComment
@@ -313,11 +313,10 @@ namespace SyslogHmiTests.Services
             }
 
             /// <summary>
-            /// Verifies the branch where hostSpan has length but starts with a dash character followed by text.
-            /// Covers the false block of the second condition in: if (hostSpan.Length > 0 && hostSpan[0] != '-')
+            /// A hostname that starts with a dash is kept: only a lone dash means "no value".
             /// </summary>
             [Fact]
-            public void WhenHostnameStartsWithDashButHasLengthThenSkipAssignmentSafely()
+            public void WhenHostnameStartsWithDashThenKeepIt()
             {
                 // Arrange - Hostname is "-invalidhost" (starts with dash but length > 1)
                 string input = "<13>1 2026-05-27T22:14:15Z -invalidhost app 123 ID45 - msg";
@@ -327,7 +326,7 @@ namespace SyslogHmiTests.Services
 
                 // Assert
                 Assert.NotNull(result);
-                Assert.Equal("", result.Hostname); // Should skip assignment because it starts with '-'
+                Assert.Equal("-invalidhost", result.Hostname); // Only a lone "-" means no value
                 Assert.Equal("app", result.AppName); // Verifies parsing continued smoothly for the rest
             }
 

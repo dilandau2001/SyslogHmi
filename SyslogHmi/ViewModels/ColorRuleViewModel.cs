@@ -1,288 +1,181 @@
-using SyslogHmi.Models;
-using SyslogHmi.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.Json;
 using System.Windows.Input;
+using SyslogHmi.Models;
+using SyslogHmi.Services;
 
 namespace SyslogHmi.ViewModels
 {
     /// <summary>
-    /// ViewModel responsible for managing the collection of color rules, 
-    /// handling operations like adding, deleting, and reordering rules by priority.
+    /// The color rules, in order: the first one that matches a trace gives it its colors.
     /// </summary>
     public class ColorRuleViewModel : ViewModelBase
     {
-        private readonly DatabaseService _databaseService;
+        private readonly ITraceStore _database;
 
-        /// <summary>
-        /// Gets the observable collection of color rules displayed in the UI.
-        /// </summary>
-        public ObservableCollection<ColorRule> ColorRules { get; }
+        public ColorRuleViewModel(ITraceStore database)
+        {
+            _database = database;
+            foreach (var rule in database.GetAllColorRules()) ColorRules.Add(rule);
 
-        /// <summary>
-        /// Gets the nested ViewModel responsible for the rule creation and edition form.
-        /// </summary>
-        public ColorRuleFormViewModel FormViewModel { get; }
+            NewRuleCommand = new RelayCommand(_ => NewRule());
+            DeleteRuleCommand = new RelayCommand(rule => Delete((ColorRule)rule ?? SelectedRule), rule => (rule ?? SelectedRule) != null);
+            DuplicateRuleCommand = new RelayCommand(rule => Duplicate((ColorRule)rule), rule => rule != null);
+            MoveRuleUpCommand = new RelayCommand(rule => Move((ColorRule)rule, -1), rule => CanMove(rule as ColorRule, -1));
+            MoveRuleDownCommand = new RelayCommand(rule => Move((ColorRule)rule, 1), rule => CanMove(rule as ColorRule, 1));
+            ToggleRuleCommand = new RelayCommand(rule => Toggle((ColorRule)rule));
 
-        /// <summary>
-        /// Gets or sets the currently selected rule in the workspace list.
-        /// Triggering selection automatically populates the form for editing.
-        /// </summary>
+            FormViewModel.RuleSaved += (_, rule) => Save(rule);
+            FormViewModel.Cancelled += (_, _) => NewRule();
+            FormViewModel.Reset();
+        }
+
+        /// <summary>The colors of the traces have to be calculated again.</summary>
+        public event EventHandler RuleChanged;
+
+        public ObservableCollection<ColorRule> ColorRules { get; } = [];
+        public ColorRuleFormViewModel FormViewModel { get; } = new();
+
+        /// <summary>The rule open in the editor; null while a new one is written.</summary>
         public ColorRule SelectedRule
         {
             get;
             set
             {
                 SetProperty(ref field, value);
-
-                // If a rule is selected, pass its data to the form for modification
-                if (value != null)
-                {
-                    FormViewModel.LoadRuleForEditing(value);
-                }
+                if (value != null) FormViewModel.LoadRuleForEditing(value);
             }
         }
 
-        /// <summary>
-        /// Command to permanently delete the selected rule from both UI and database.
-        /// </summary>
-        public ICommand DeleteRuleCommand { get; }
+        /// <summary>What went wrong with the last change; empty if nothing.</summary>
+        public string Error { get; private set => SetProperty(ref field, value); } = string.Empty;
 
-        /// <summary>
-        /// Command to move the selected rule up in priority (closer to the top).
-        /// </summary>
-        public ICommand MoveRuleUpCommand { get; }
-
-        /// <summary>
-        /// Command to move the selected rule down in priority (closer to the bottom).
-        /// </summary>
-        public ICommand MoveRuleDownCommand { get; }
-
-        /// <summary>
-        /// Command to clear selection and reset the form to create a brand new rule.
-        /// </summary>
         public ICommand NewRuleCommand { get; }
+        public ICommand DeleteRuleCommand { get; }
+        public ICommand DuplicateRuleCommand { get; }
+        public ICommand MoveRuleUpCommand { get; }
+        public ICommand MoveRuleDownCommand { get; }
+        public ICommand ToggleRuleCommand { get; }
 
-        /// <summary>
-        /// 
-        /// </summary>
-        public event EventHandler RuleChanged;
+        /// <summary>The first rule that matches the trace, or null.</summary>
+        public ColorRule GetApplicableRule(SyslogMessage message) => RulePainter.Find(ColorRules, message);
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="ColorRuleViewModel"/> class.
-        /// </summary>
-        /// <param name="databaseService">The infrastructure service used to persist rules data.</param>
-        public ColorRuleViewModel(DatabaseService databaseService = null)
+        /// <summary>Gives each trace the colors of its rule.</summary>
+        public void Paint(IEnumerable<SyslogMessage> messages)
         {
-            ColorRules = [];
-            FormViewModel = new ColorRuleFormViewModel();
-            _databaseService = databaseService;
-
-            // Command wiring with execution predicates (CanExecute)
-            DeleteRuleCommand = new RelayCommand(_ => DeleteRule(), _ => SelectedRule != null);
-            MoveRuleUpCommand = new RelayCommand(_ => MoveRuleUp(), _ => CanMoveRuleUp());
-            MoveRuleDownCommand = new RelayCommand(_ => MoveRuleDown(), _ => CanMoveRuleDown());
-            NewRuleCommand = new RelayCommand(_ => NewRule());
-
-            // Initialize the list by fetching stored configuration data
-            LoadRulesFromDatabase();
-
-            // Subscribe to the form persistence events
-            // Handle rule saved from form
-            FormViewModel.RuleSaved += (_, rule) =>
-            {
-                if (FormViewModel.IsEditMode)
-                {
-                    var index = -1;
-
-                    // 1. ESTRATEGIA PRINCIPAL: Como SelectedRule apunta a la regla vieja que está 
-                    // actualmente seleccionada en el ListBox, le pedimos su índice directo.
-                    if (SelectedRule != null)
-                    {
-                        index = ColorRules.IndexOf(SelectedRule);
-                    }
-
-                    // 2. ESTRATEGIA DE RESPALDO: Si por alguna razón visual se deseleccionó, 
-                    // buscamos por la prioridad única que conservamos en el método SaveRule().
-                    if (index == -1)
-                    {
-                        var existingByPriority = ColorRules.FirstOrDefault(r => r.Priority == rule.Priority);
-                        if (existingByPriority != null)
-                        {
-                            index = ColorRules.IndexOf(existingByPriority);
-                        }
-                    }
-
-                    // 3. ESTRATEGIA POR ID (Por si las moscas)
-                    if (index == -1 && rule.Id > 0)
-                    {
-                        var existingById = ColorRules.FirstOrDefault(r => r.Id == rule.Id);
-                        if (existingById != null)
-                        {
-                            index = ColorRules.IndexOf(existingById);
-                        }
-                    }
-
-                    // Persist the changes into the database
-                    if (_databaseService != null)
-                    {
-                        _databaseService.SaveColorRule(rule);
-                    }
-
-                    // Si encontramos la posición de la regla vieja, la intercambiamos por la nueva
-                    if (index != -1)
-                    {
-                        ColorRules[index] = rule;
-                    }
-
-                    UpdatePriorities();
-                    SelectedRule = null; // Clear selection to clean up the form layout
-                }
-                else
-                {
-                    // New rule flow (remains exactly the same)
-                    rule.Priority = ColorRules.Count;
-                    ColorRules.Add(rule);
-
-                    if (_databaseService != null)
-                    {
-                        _databaseService.SaveColorRule(rule);
-                    }
-                }
-
-                RuleChanged?.Invoke(this, EventArgs.Empty);
-            };
-
-            FormViewModel.Cancelled += (_, _) =>
-            {
-                SelectedRule = null;
-            };
+            RulePainter.Paint(ColorRules, messages);
         }
 
-        /// <summary>
-        /// Fetches all color rules configured in the database layer and populates the reactive collection.
-        /// </summary>
-        private void LoadRulesFromDatabase()
+        /// <summary>Shows the rules of another store, or those another program has changed.</summary>
+        public void Load(IReadOnlyList<ColorRule> rules)
         {
-            if (_databaseService == null) return;
-
-            try
-            {
-                var rulesFromDb = _databaseService.GetAllColorRules();
-                ColorRules.Clear();
-
-                // Validate all rules for data integrity
-                ColorRuleValidator.ValidateAllRules(new ObservableCollection<ColorRule>(rulesFromDb));
-
-                foreach (var rule in rulesFromDb)
-                {
-                    ColorRules.Add(rule);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Error loading color rules from database: {ex.Message}");
-            }
+            if (Content(rules) == Content(ColorRules)) return;
+            ColorRules.Clear(); // What is being written in the editor stays
+            foreach (var rule in rules) ColorRules.Add(rule);
+            Error = string.Empty;
+            RuleChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        /// <summary>
-        /// Removes the currently selected rule from both data storage and UI collections.
-        /// </summary>
-        private void DeleteRule()
+        /// <summary>Empties the list and the editor, before showing the rules of another store.</summary>
+        public void Clear()
         {
-            if (SelectedRule == null) return;
-
-            // Permanently remove record from relational persistence storage
-            if (SelectedRule.Id > 0 && _databaseService != null)
-            {
-                try
-                {
-                    _databaseService.DeleteColorRule(SelectedRule.Id);
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"Error deleting rule from database: {ex.Message}");
-                }
-            }
-
-            ColorRules.Remove(SelectedRule);
-            SelectedRule = null;
+            ColorRules.Clear();
+            Error = string.Empty;
+            NewRule();
         }
 
-        /// <summary>
-        /// Resets state parameters to allow the input form to receive input details for a new rule.
-        /// The rule is NOT added to the collection yet - it will be added when saved via RuleSaved event.
-        /// </summary>
+        private static string Content(IEnumerable<ColorRule> rules) => JsonSerializer.Serialize(rules.Select(RuleDto.From));
+
         private void NewRule()
         {
-            var rule = new ColorRule();
-            SelectedRule = rule;
-            // Do NOT add to ColorRules here - it will be added in the RuleSaved event when saved
+            SelectedRule = null;
             FormViewModel.Reset();
         }
 
-        /// <summary>
-        /// Moves the selected rule one step higher in the collection stack, increasing its evaluation priority.
-        /// </summary>
-        private void MoveRuleUp()
+        private void Save(ColorRule rule) => Change(() =>
         {
-            if (SelectedRule == null || ColorRules.IndexOf(SelectedRule) == 0) return;
+            var index = rule.Id == 0 ? -1 : ColorRules.ToList().FindIndex(r => r.Id == rule.Id);
+            if (index < 0) rule.Priority = ColorRules.Count;
+            _database.SaveColorRule(rule);
+            if (index < 0) ColorRules.Add(rule);
+            else ColorRules[index] = rule;
+            SelectedRule = rule;
+        });
 
-            var index = ColorRules.IndexOf(SelectedRule);
-            ColorRules.Move(index, index - 1);
-            UpdatePriorities();
+        private void Delete(ColorRule rule) => Change(() =>
+        {
+            _database.DeleteColorRule(rule.Id);
+            var open = SelectedRule == rule;
+            ColorRules.Remove(rule);
+            SavePriorities();
+            if (open) NewRule();
+        });
+
+        private void Duplicate(ColorRule rule) => Change(() =>
+        {
+            var copy = new ColorRule
+            {
+                Name = rule.Name + " (copy)",
+                IsActive = rule.IsActive,
+                Format = rule.Format.Clone(),
+                Conditions = new ObservableCollection<ColorCondition>(rule.Conditions)
+            };
+            ColorRules.Insert(ColorRules.IndexOf(rule) + 1, copy);
+            SavePriorities();
+            SelectedRule = copy;
+        });
+
+        private void Toggle(ColorRule rule) => Change(() =>
+        {
+            _database.SaveColorRule(rule); // The switch already changed IsActive
+            if (SelectedRule == rule) FormViewModel.LoadRuleForEditing(rule);
+        });
+
+        private bool CanMove(ColorRule rule, int step)
+        {
+            var index = rule == null ? -1 : ColorRules.IndexOf(rule);
+            return index >= 0 && index + step >= 0 && index + step < ColorRules.Count;
         }
 
-        /// <summary>
-        /// Moves the selected rule one step lower in the collection stack, decreasing its evaluation priority.
-        /// </summary>
-        private void MoveRuleDown()
+        private void Move(ColorRule rule, int step)
         {
-            if (SelectedRule == null || ColorRules.IndexOf(SelectedRule) == ColorRules.Count - 1) return;
-
-            var index = ColorRules.IndexOf(SelectedRule);
-            ColorRules.Move(index, index + 1);
-            UpdatePriorities();
+            if (!CanMove(rule, step)) return;
+            Change(() =>
+            {
+                var index = ColorRules.IndexOf(rule);
+                ColorRules.Move(index, index + step);
+                SavePriorities();
+            });
         }
 
-        /// <summary>
-        /// Verifies whether the rule can be shifted up (e.g., it is not already the top-priority rule).
-        /// </summary>
-        private bool CanMoveRuleUp()
-        {
-            return SelectedRule != null && ColorRules.IndexOf(SelectedRule) > 0;
-        }
-
-        /// <summary>
-        /// Verifies whether the rule can be shifted down (e.g., it is not already the absolute last rule).
-        /// </summary>
-        private bool CanMoveRuleDown()
-        {
-            return SelectedRule != null && ColorRules.IndexOf(SelectedRule) < ColorRules.Count - 1;
-        }
-
-        /// <summary>
-        /// Synchronizes the collection indexes with the internal database priority sequence values.
-        /// </summary>
-        private void UpdatePriorities()
+        /// <summary>Stores the order. In 1.0.0 it was only kept in memory and was lost on closing.</summary>
+        private void SavePriorities()
         {
             for (var i = 0; i < ColorRules.Count; i++)
             {
                 ColorRules[i].Priority = i;
+                if (ColorRules[i].Id == 0) _database.SaveColorRule(ColorRules[i]);
             }
+
+            _database.SaveColorRuleOrder(ColorRules.Select(r => r.Id).ToList());
         }
 
-        /// <summary>
-        /// Evaluates a syslog target message against the collection to find the first matching rule based on priority order.
-        /// </summary>
-        /// <param name="message">The incoming syslog message model to test.</param>
-        /// <returns>The first applicable <see cref="ColorRule"/> configuration, or null if no patterns match.</returns>
-        public ColorRule GetApplicableRule(SyslogMessage message)
+        private void Change(Action action)
         {
-            // Rules are ordered by priority sequence index (top items take evaluation precedence)
-            return ColorRules
-                .FirstOrDefault(r => r.Matches(message));
+            try
+            {
+                action();
+                Error = string.Empty;
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ServiceException)
+            {
+                Error = $"The change could not be stored: {ex.Message}";
+            }
+
+            RuleChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 }
