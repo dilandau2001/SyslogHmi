@@ -257,3 +257,34 @@ public class AnalysisTests : DatabaseTest
         Assert.True(tools.IsSqlite);
     }
 }
+
+/// <summary>The About window: its links, and the details to report a problem.</summary>
+public class AboutTests
+{
+    [Fact]
+    public void LinksOpenAndDetailsAreCopied()
+    {
+        var opened = new List<string>();
+        string copied = null;
+        var about = new AboutViewModel(opened.Add, text => copied = text);
+        Assert.Equal(["Source code", "Wiki", "Releases", "Changelog", "Report a problem"], about.Links.Select(l => l.Text));
+        foreach (var link in about.Links) link.Open.Execute(null);
+        Assert.Equal(about.Links.Select(l => l.Url), opened);
+        Assert.All(opened, url => Assert.StartsWith("https://github.com/dilandau2001/SyslogHmi", url));
+
+        about.CopyCommand.Execute(null);
+        Assert.Equal(("Copied", about.Details), (about.Status, copied));
+        Assert.StartsWith($"DilanSyslogHmi {about.Version}\n.NET ", copied);
+        Assert.Equal(AppPaths.DataDirectory, Environment.ExpandEnvironmentVariables(about.DataFolder));
+        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        Assert.Equal(@"%APPDATA%\SyslogHmi", AboutViewModel.Shorten(Path.Combine(roaming, "SyslogHmi")));
+        Assert.Equal(@"D:\Data", AboutViewModel.Shorten(@"D:\Data"));
+
+        // A busy clipboard, or no browser, is told
+        about = new AboutViewModel(_ => throw new System.ComponentModel.Win32Exception("no browser"), _ => throw new System.Runtime.InteropServices.COMException("busy"));
+        about.CopyCommand.Execute(null);
+        Assert.Contains("try again", about.Status);
+        about.Links[1].Open.Execute(null);
+        Assert.Equal("Could not open https://github.com/dilandau2001/SyslogHmi/wiki: no browser", about.Status);
+    }
+}

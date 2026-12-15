@@ -23,6 +23,19 @@ namespace SyslogHmi
             Loaded += async (_, _) => await _viewModel.InitializeAsync();
         }
 
+        /// <summary>Shows the About window over this one.</summary>
+        internal Views.AboutWindow ShowAbout(bool modal = true)
+        {
+            var about = new Views.AboutWindow(new AboutViewModel()) { Owner = this };
+            if (modal) about.ShowDialog();
+            else about.Show();
+            return about;
+        }
+
+        private void About_Click(object sender, RoutedEventArgs e) => ShowAbout();
+
+        private void About_Click(object sender, System.Windows.Input.ExecutedRoutedEventArgs e) => ShowAbout();
+
         private void RestorePosition(WindowSettings saved)
         {
             if (saved.Width < MinWidth || saved.Height < MinHeight) return;

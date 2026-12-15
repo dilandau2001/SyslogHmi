@@ -38,7 +38,9 @@ dotnet run --project SyslogHmi/SyslogHmi.csproj
 
 ## Use
 
-Leave the mouse over any button, tab or box to see what it does or the format it expects.
+Leave the mouse over any button, tab or box to see what it does or the format it expects. **About**, at the top right, or `F1`, shows the version, the data folder and the links to this page, the [wiki](https://github.com/dilandau2001/SyslogHmi/wiki) and the releases. **Copy details** there copies what to write when you report a problem.
+
+<img src="docs/images/about.png" alt="The About window" width="380">
 
 1. Press **Start**. It listens on TCP 601 and UDP 514; to change them, choose the **Input** box in the **Pipeline** tab.
 2. Point your devices to this computer, or press **Send test traces**.

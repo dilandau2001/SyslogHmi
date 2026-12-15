@@ -5,11 +5,14 @@
         Title="DilanSyslogHmi" Height="760" Width="1360" MinWidth="980" MinHeight="500" Icon="SyslogIcon.ico"
         Background="{StaticResource Page}">
     <Window.InputBindings><KeyBinding Key="F8" Command="{Binding SelectedTraceTab.Traces.ToggleLiveCommand}"/></Window.InputBindings>
+    <!-- F1 is the key of Help -->
+    <Window.CommandBindings><CommandBinding Command="{x:Static ApplicationCommands.Help}" Executed="About_Click"/></Window.CommandBindings>
     <DockPanel>
         <Border DockPanel.Dock="Top" Background="#22303C" Padding="16,10">
             <DockPanel>
                 <TextBlock Text="DilanSyslogHmi" FontSize="18" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,28,0"/>
                 <Button DockPanel.Dock="Right" Content="Exit" ToolTip="Saves what is waiting and closes the application" Style="{StaticResource Button}" Margin="0" Click="Exit_Click"/>
+                <Button x:Name="AboutButton" DockPanel.Dock="Right" Content="About" ToolTip="Version, license and links of DilanSyslogHmi. F1 opens it too" Style="{StaticResource Button}" Margin="0,0,8,0" Click="About_Click"/>
                 <ToggleButton x:Name="SourceButton" DockPanel.Dock="Right" Margin="0,0,12,0" Padding="12,6" Background="Transparent" Foreground="White" BorderBrush="#5B6773" VerticalAlignment="Center" Cursor="Hand"
                               IsChecked="{Binding ConnectionViewModel.IsOpen}" ToolTip="Whose traces this window shows: those this application receives, or those of a DilanSyslogHmi service, here or in another computer">
                     <ToggleButton.Style>

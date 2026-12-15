@@ -12,6 +12,7 @@
 
 <ItemGroup>
     <Resource Include="SyslogIcon.ico" />
+    <Resource Include="SyslogIcon.png" />
   </ItemGroup>
 
 <ItemGroup>

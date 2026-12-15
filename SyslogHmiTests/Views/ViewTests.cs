@@ -155,6 +155,14 @@ public class ViewTests : DatabaseTest
         _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
         Pump(() => main.TraceTabs.Count == 1 && main.Messages.Count == 2);
 
+        // The About window
+        var about = window.ShowAbout(false);
+        Pump(() => about.IsLoaded);
+        without.AddRange(ControlsWithoutToolTip(about).Select(c => $"About: {c}"));
+        Assert.StartsWith("1.", ((AboutViewModel)about.DataContext).Version);
+        System.Windows.Input.ApplicationCommands.Close.Execute(null, about);
+        Pump(() => !about.IsVisible);
+
         Assert.Empty(without.Distinct());
 
         // What is being looked at stays in its place of the screen while others arrive
