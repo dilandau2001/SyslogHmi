@@ -7,6 +7,19 @@ namespace SyslogHmiTests.Services;
 
 public class DatabaseServiceTests : DatabaseTest
 {
+    /// <summary>The writes reach the database file without a write of the reception doing it.</summary>
+    [Fact]
+    public async Task TheLogOfTheWritesIsCopiedApart()
+    {
+        var path = TestEnvironment.NewPath(".db");
+        using var database = new DatabaseService(path);
+        var empty = new FileInfo(path).Length;
+        database.SaveMessagesBulk(Enumerable.Range(0, 5_000).Select(i => Trace("trace " + i)));
+        Assert.True(new FileInfo(path + "-wal").Length > 256 * 1024, "the traces are in the log first");
+        await Wait.Until(() => new FileInfo(path).Length > empty + 256 * 1024, "the traces are copied to the file");
+        Assert.Equal(5_000, database.GetTotalMessageCount());
+    }
+
     [Fact]
     public void SavedTracesComeBackNewestFirstAndInUtc()
     {

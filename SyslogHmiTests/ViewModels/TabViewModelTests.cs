@@ -274,8 +274,7 @@ public class MainViewModelTests : DatabaseTest
         main.StartListeningCommand.Execute(null);
         Assert.True(main.IsListening, main.StatusMessage);
         main.SendRandomSyslogCommand.Execute(null);
-        await Wait.Until(() => { main.Refresh(); return main.TotalMessagesReceived == 100; }, "the 100 traces arrive");
-        Assert.Equal(100, main.FilteredMessages.Count);
+        await Wait.Until(() => { main.Refresh(); return main.TotalMessagesReceived == 100 && main.FilteredMessages.Count == 100; }, "the 100 traces arrive and are shown");
 
         main.FilterViewModel.MessageFilter = "nothing has this text";
         Assert.Empty(main.FilteredMessages);

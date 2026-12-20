@@ -45,6 +45,7 @@ The application is now called **DilanSyslogHmi**. Traces, rules and settings of 
 - The traces could not be read after number 2,147,483,647: 25 days with a thousand each second.
 - Color rules on the facilities Local0 to Local7 never matched.
 - Traces could be lost when stopping or closing.
+- The reception could wait a moment, and seconds on a slow disk, while SQLite copied its log to the database file. Now it is done apart, on a connection of its own.
 - RFC 3164: the time was read as UTC instead of local time, the year was wrong around New Year, and a text without header lost its first 16 characters.
 - RFC 5424: the message ID was ignored, a hostname or application starting with `-` was lost, and a `]` inside the structured data cut it.
 
