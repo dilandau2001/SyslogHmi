@@ -49,6 +49,49 @@ namespace SyslogHmi.Services
             // Create and open the SQLite connection
             _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _databasePath, Pooling = false }.ToString());
             InitializeDatabase();
+            _checkpointer = new SqliteConnection(_connection.ConnectionString);
+            _checkpointer.Open();
+            _checkpoints = new Timer(_ => Checkpoint(), null, CheckpointEvery, Timeout.InfiniteTimeSpan);
+        }
+
+        private static readonly TimeSpan CheckpointEvery = TimeSpan.FromSeconds(1);
+        private readonly SqliteConnection _checkpointer;
+        private readonly Timer _checkpoints;
+        private bool _closed;
+
+        /// <summary>
+        /// Copies the log of the last writes to the database file. SQLite would do it in the middle of a write, and
+        /// the reception would wait for it; here it is done on a connection of its own, which does not stop writing.
+        /// </summary>
+        private void Checkpoint()
+        {
+            lock (_checkpointer)
+            {
+                if (_closed) return;
+                try
+                {
+                    using var command = _checkpointer.CreateCommand();
+                    command.CommandText = "PRAGMA wal_checkpoint(PASSIVE)";
+                    command.ExecuteNonQuery();
+                }
+                catch (SqliteException)
+                {
+                    // It is tried again in a moment
+                }
+
+                _checkpoints.Change(CheckpointEvery, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        private void CloseCheckpoints()
+        {
+            lock (_checkpointer)
+            {
+                if (_closed) return;
+                _closed = true;
+                _checkpoints.Dispose();
+                _checkpointer.Dispose();
+            }
         }
 
         /// <summary>
@@ -86,6 +129,7 @@ namespace SyslogHmi.Services
                     PRAGMA auto_vacuum=INCREMENTAL; -- Lets the file shrink little by little. An older database gets it in ReturnSpace
                     PRAGMA journal_mode=WAL;
                     PRAGMA synchronous=NORMAL;
+                    PRAGMA wal_autocheckpoint=0; -- Done apart, by Checkpoint
                     PRAGMA journal_size_limit=67108864;
                     """;
                 walCommand.ExecuteNonQuery();
@@ -924,6 +968,7 @@ namespace SyslogHmi.Services
         /// </summary>
         public void Dispose()
         {
+            CloseCheckpoints();
             _connection.Dispose();
         }
 
@@ -933,6 +978,7 @@ namespace SyslogHmi.Services
         /// <returns>A task representing the asynchronous operation.</returns>
         public async ValueTask DisposeAsync()
         {
+            CloseCheckpoints();
             await _connection.DisposeAsync();
         }
     }
