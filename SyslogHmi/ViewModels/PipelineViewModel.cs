@@ -21,12 +21,16 @@ namespace SyslogHmi.ViewModels
         private readonly ConnectionViewModel _connection;
         private readonly IDialogService _dialogs;
         private readonly Func<Dictionary<string, long>> _localCounts;
+        private readonly Func<PipelineNodeViewModel, long?> _shown;
         private bool _loading;
         private int _load;
 
+        /// <param name="localCounts">Traces that went into each box since it receives; null while it does not.</param>
+        /// <param name="shown">Traces a box has now, if the window knows it: those of a tab or of the local database.</param>
         public PipelineViewModel(SettingsService settings, ConnectionViewModel connection, IDialogService dialogs, Func<Dictionary<string, long>> localCounts,
-            PipelineMode mode = PipelineMode.Live, StorageViewModel localDatabase = null)
+            PipelineMode mode = PipelineMode.Live, StorageViewModel localDatabase = null, Func<PipelineNodeViewModel, long?> shown = null)
         {
+            _shown = shown ?? (_ => null);
             _settings = settings;
             _connection = connection;
             _dialogs = dialogs;
@@ -199,7 +203,7 @@ namespace SyslogHmi.ViewModels
             }
         }
 
-        /// <summary>Traces that went into each box. Called often while the tab is visible.</summary>
+        /// <summary>Traces of each box. Called often while the tab is visible.</summary>
         public async Task RefreshCountsAsync()
         {
             if (!IsReady || IsAnalysis) return;
@@ -221,7 +225,7 @@ namespace SyslogHmi.ViewModels
         private void ShowCounts(Dictionary<string, long> counts)
         {
             // Only while the pipeline on screen is the one in use
-            foreach (var node in Nodes) node.ShowCount(IsDirty || counts == null ? null : counts.TryGetValue(node.Id, out var count) ? count : null);
+            foreach (var node in Nodes) node.ShowCount(IsDirty ? null : _shown(node) ?? (counts != null && counts.TryGetValue(node.Id, out var count) ? count : null));
         }
 
         public PipelineNodeViewModel AddNode(NodeKind kind, double x, double y)

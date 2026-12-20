@@ -23,6 +23,9 @@ namespace SyslogHmi.ViewModels
         public string Title => Tab?.Title ?? title;
         public string Hint { get; } = hint;
 
+        /// <summary>What its place among the tabs is remembered by.</summary>
+        internal string Key => Tab is { NodeId.Length: > 0 } ? Tab.NodeId : Page.ToString();
+
         internal void Renamed() => OnPropertyChanged(nameof(Title));
     }
 
@@ -98,7 +101,7 @@ namespace SyslogHmi.ViewModels
             SettingsViewModel = new SettingsViewModel(settings, dialogs, service);
             SettingsViewModel.Service.Installing += (_, _) => { if (IsListening) StopListening(); };
             LocalDatabase = new StorageViewModel(settings, _store, dialogs, _retention);
-            PipelineViewModel = new PipelineViewModel(settings, ConnectionViewModel, dialogs, () => _runner?.Counts, PipelineMode.Live, LocalDatabase);
+            PipelineViewModel = new PipelineViewModel(settings, ConnectionViewModel, dialogs, () => _runner?.Counts, PipelineMode.Live, LocalDatabase, TracesOf);
             PipelineViewModel.Applied += async (_, _) => await PipelineAppliedAsync();
             AnalysisPipelineViewModel = new PipelineViewModel(settings, ConnectionViewModel, dialogs, () => null, PipelineMode.Analysis);
             AnalysisPipelineViewModel.Applied += (_, _) => AnalysisApplied();
@@ -239,6 +242,8 @@ namespace SyslogHmi.ViewModels
 
             wanted.Add(Reuse(PageKind.ColorRules, "Color Rules", "Colors for the traces that meet what you choose"));
             wanted.Add(Reuse(PageKind.Settings, "Settings", "AI model, reception and Windows service"));
+            var first = wanted[0];
+            wanted = InOrder(wanted, _settings.Current.TabOrder?.GetValueOrDefault(Mode.ToString()));
             foreach (var page in wanted) page.Renamed();
             if (wanted.SequenceEqual(Pages)) return;
 
@@ -249,8 +254,39 @@ namespace SyslogHmi.ViewModels
             SelectedPage = wanted.Contains(selected) ? selected
                 : wanted.FirstOrDefault(p => p.Tab != null && p.Tab == lastTab)
                 ?? wanted.FirstOrDefault(p => p.Page == _lastPage[Mode] && p.Page != PageKind.Traces)
-                ?? wanted[0];
+                ?? first;
         }
+
+        /// <summary>The tabs in the order the user left them. A new one goes after the one it follows by default.</summary>
+        internal static List<PageEntry> InOrder(List<PageEntry> pages, List<string> order)
+        {
+            if (order is not { Count: > 0 }) return pages;
+            var sorted = pages.Where(p => order.Contains(p.Key)).OrderBy(p => order.IndexOf(p.Key)).ToList();
+            for (var i = 0; i < pages.Count; i++)
+                if (!sorted.Contains(pages[i])) sorted.Insert(i == 0 ? 0 : sorted.IndexOf(pages[i - 1]) + 1, pages[i]);
+            return sorted;
+        }
+
+        /// <summary>Puts a tab in another place, and remembers it for this mode.</summary>
+        public void MovePage(PageEntry page, int index)
+        {
+            var now = Pages.IndexOf(page);
+            index = Math.Clamp(index, 0, Pages.Count - 1);
+            if (now < 0 || now == index) return;
+            var selected = SelectedPage;
+            Pages.Move(now, index);
+            SelectedPage = selected;
+            var orders = _settings.Current.TabOrder ??= [];
+            var keys = Pages.Select(p => p.Key).ToList();
+            // Those of another service or pipeline are kept for when it comes back
+            orders[Mode.ToString()] = [.. keys, .. (orders.GetValueOrDefault(Mode.ToString()) ?? []).Except(keys).Take(100)];
+        }
+
+        /// <summary>The traces a box has now: those in the list of its tab, or in the local database. Null if it is not one of them.</summary>
+        private long? TracesOf(PipelineNodeViewModel node) =>
+            node.IsTab ? TraceTabs.FirstOrDefault(t => t.NodeId == node.Id)?.Messages.Count
+            : node.IsStore && node.IsLocalDatabase ? StoredCount
+            : null;
 
         /// <summary>The databases SQL Analysis and AI Chat can read: the local one and those of the Source boxes of the analysis pipeline.</summary>
         public System.Collections.ObjectModel.ObservableCollection<QueryChoice> QueryChoices { get; } = [];
@@ -622,7 +658,7 @@ namespace SyslogHmi.ViewModels
             var wanted = pipeline.Nodes.Where(n => n.Kind == NodeKind.ShowInTab).Select(n =>
             {
                 var tab = ResultTabs.FirstOrDefault(t => t.NodeId == n.Id) ?? NewTab(n.Title, n.Id, true);
-                (tab.Title, tab.Keep) = (n.Title, n.Tab.Keep);
+                (tab.Title, tab.Keep) = (n.Title, n.Tab.Keep == 0 ? int.MaxValue : n.Tab.Keep);
                 return tab;
             }).ToList();
             Replace(ResultTabs, wanted);
@@ -659,7 +695,7 @@ namespace SyslogHmi.ViewModels
             try
             {
                 var outputs = new Dictionary<string, TabOutput>();
-                var (problem, read) = await Task.Run(() =>
+                var (problem, read, arrived) = await Task.Run(() =>
                 {
                     long count = 0;
                     using var runner = new PipelineRunner(pipeline, copied.Add, node => outputs[node.Id] = new TabOutput(node.Id, node.Title, node.Tab.Keep), FilesFolder);
@@ -670,13 +706,14 @@ namespace SyslogHmi.ViewModels
                         return traces;
                     }, stop.Token);
                     if (copied.Count > 0) _database.SaveMessagesBulk(copied); // Copy to DB of the local database: the one of this application
-                    return (result, count);
+                    return (result, count, runner.Counts);
                 });
                 foreach (var tab in ResultTabs)
                     tab.Traces.ReplaceAll(outputs.TryGetValue(tab.NodeId, out var output) ? output.ReadAfter(0, int.MaxValue, out _) : []);
                 var shown = ResultTabs.Sum(t => t.Messages.Count);
+                var cut = ResultTabs.Where(t => arrived.GetValueOrDefault(t.NodeId) > t.Messages.Count).Select(t => $". {t.Title} shows the newest {t.Messages.Count:N0} of {arrived[t.NodeId]:N0}: change it in its box");
                 AnalysisStatus = $"{read:N0} traces read in {(DateTime.UtcNow - started).TotalSeconds:N1} s, {shown:N0} in the results" +
-                    (copied.Count > 0 ? $", {copied.Count:N0} copied to the local database" : "") + (string.IsNullOrEmpty(problem) ? "" : $". Problem: {problem}");
+                    (copied.Count > 0 ? $", {copied.Count:N0} copied to the local database" : "") + string.Concat(cut) + (string.IsNullOrEmpty(problem) ? "" : $". Problem: {problem}");
                 if (SelectedPage?.Tab is not { IsResult: true } && ResultTabs.Count > 0 && IsAnalysis) SelectedPage = Pages.First(p => p.Tab == ResultTabs[0]);
             }
             catch (OperationCanceledException)

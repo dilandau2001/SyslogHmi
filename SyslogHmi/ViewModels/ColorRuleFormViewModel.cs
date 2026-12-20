@@ -38,7 +38,10 @@ namespace SyslogHmi.ViewModels
         public event EventHandler<ColorRule> RuleSaved;
         public event EventHandler Cancelled;
 
-        /// <summary>Filters of the rule. A trace has to pass them all.</summary>
+        /// <summary>The trace has to pass all the filters, or one is enough.</summary>
+        public ConditionMatch Match { get; set { SetProperty(ref field, value); Changed(); } }
+
+        /// <summary>Filters of the rule. See <see cref="Match"/>.</summary>
         public ObservableCollection<RuleFilterViewModel> Filters { get; } = [];
 
         /// <summary>Entries of the "Add filter" menu.</summary>
@@ -82,6 +85,7 @@ namespace SyslogHmi.ViewModels
             _editing = rule;
             IsEditMode = true;
             RuleName = rule.Name;
+            Match = rule.Match;
             Background = rule.Format.BackgroundColor;
             Foreground = rule.Format.ForegroundColor;
             IsBold = rule.Format.IsBold;
@@ -95,6 +99,7 @@ namespace SyslogHmi.ViewModels
             _editing = null;
             IsEditMode = false;
             RuleName = string.Empty;
+            Match = ConditionMatch.All;
             Background = DefaultBackground;
             Foreground = DefaultForeground;
             IsBold = IsItalic = false;
@@ -108,6 +113,7 @@ namespace SyslogHmi.ViewModels
                 Id = _editing?.Id ?? 0,
                 Priority = _editing?.Priority ?? 0,
                 IsActive = _editing?.IsActive ?? true,
+                Match = Match,
                 Conditions = new ObservableCollection<ColorCondition>(Filters.Select(f => f.ToCondition())),
                 Format = new ColorFormat(Background, Foreground, IsBold, IsItalic)
             };

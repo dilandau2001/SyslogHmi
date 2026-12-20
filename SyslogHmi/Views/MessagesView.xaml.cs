@@ -68,11 +68,49 @@ namespace SyslogHmi.Views
             }
         }
 
+        /// <summary>The press of the right button chooses the trace under it, unless it is already one of the chosen ones.</summary>
+        private void TraceGrid_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            var item = e.OriginalSource as DependencyObject;
+            while (item is not null and not DataGridRow) item = item is Visual ? VisualTreeHelper.GetParent(item) : LogicalTreeHelper.GetParent(item);
+            if (item is DataGridRow { IsSelected: false } row) TraceGrid.SelectedItem = row.Item;
+        }
+
+        /// <summary>Puts a text in the clipboard. The tests change it, to leave alone the one of the user.</summary>
+        internal Action<string> Copy { get; set; } = text =>
+        {
+            try { Clipboard.SetDataObject(text, true); }
+            catch (System.Runtime.InteropServices.COMException) { MessageBox.Show("Another program is using the clipboard. Try again.", "Copy", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        };
+
+        /// <summary>The chosen traces, in the order of the list.</summary>
+        private List<SyslogMessage> Chosen => TraceGrid.SelectedItems.OfType<TraceRow>().OrderBy(r => r.Index).Select(r => r.Trace).ToList();
+
+        private void AddCopyItems(ItemsControl menu)
+        {
+            var traces = Chosen;
+            void Add(string header, string hint, Func<string> text)
+            {
+                var item = new MenuItem { Header = header, ToolTip = hint, IsEnabled = traces.Count > 0 };
+                ToolTipService.SetShowOnDisabled(item, true);
+                item.Click += (_, _) => Copy(text());
+                menu.Items.Add(item);
+            }
+
+            var several = traces.Count > 1 ? $" ({traces.Count:N0} traces)" : "";
+            Add("Copy message" + several, "Copies the text of the chosen traces, one after another. Choose several with Ctrl or Shift", () => TraceText.Messages(traces));
+            Add("Copy original text" + several, "Copies the chosen traces as they were received, with their headers", () => TraceText.Originals(traces));
+            Add("Copy columns" + several, "Copies the visible columns of the chosen traces with their names, to paste them in a spreadsheet", () =>
+                TraceText.Table(traces, TraceGrid.Columns.Where(c => c.Visibility == Visibility.Visible).OrderBy(c => c.DisplayIndex).Select(c => ((string)c.Header, c.SortMemberPath)).ToList()));
+            menu.Items.Add(new Separator());
+        }
+
         /// <summary>Fills the menu each time it opens, so the marks always show the real state.</summary>
-        private void ColumnMenu_Opened(object sender, RoutedEventArgs e)
+        internal void GridMenu_Opened(object sender, RoutedEventArgs e)
         {
             var menu = (ContextMenu)sender;
             menu.Items.Clear();
+            AddCopyItems(menu);
             foreach (var column in TraceGrid.Columns)
             {
                 var item = new MenuItem { Header = column.Header, IsCheckable = true, IsChecked = column.Visibility == Visibility.Visible, StaysOpenOnClick = true, ToolTip = "Shows or hides this column" };

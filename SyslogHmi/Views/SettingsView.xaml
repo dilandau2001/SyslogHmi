@@ -6,8 +6,8 @@
     <DockPanel x:Name="Root" DataContext="{Binding SettingsViewModel}">
         <Border DockPanel.Dock="Bottom" Padding="16,12" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal">
-                <Button Content="Save" ToolTip="Saves all the settings of this page" Style="{StaticResource PrimaryButton}" Command="{Binding SaveCommand}"/>
-                <Button Content="Discard changes" ToolTip="Puts back the values that were saved" Style="{StaticResource Button}" Command="{Binding RevertCommand}"/>
+                <Button Content="Save" ToolTip="Saves all the settings of this page. Enabled when something has changed" ToolTipService.ShowOnDisabled="True" Style="{StaticResource PrimaryButton}" Command="{Binding SaveCommand}"/>
+                <Button Content="Discard changes" ToolTip="Puts back the values that were saved. Enabled when something has changed" ToolTipService.ShowOnDisabled="True" Style="{StaticResource Button}" Command="{Binding RevertCommand}"/>
                 <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </StackPanel>
         </Border>
@@ -42,15 +42,15 @@
                         <UniformGrid Columns="3">
                             <StackPanel Margin="0,0,10,0">
                                 <TextBlock Text="Temperature (0 to 2)" Style="{StaticResource Label}"/>
-                                <TextBox Text="{Binding Temperature, UpdateSourceTrigger=LostFocus}" ToolTip="Number from 0 to 2. Low values give steadier answers; 0.1 is good for analysis" Style="{StaticResource Input}"/>
+                                <TextBox Text="{Binding TemperatureText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Number from 0 to 2. Low values give steadier answers; 0.1 is good for analysis" Style="{StaticResource Input}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,10,0">
                                 <TextBlock Text="Tool rounds per question" Style="{StaticResource Label}"/>
-                                <TextBox Text="{Binding MaxToolRounds, UpdateSourceTrigger=LostFocus}" ToolTip="Number from 1 to 50: how many times the model can look at the traces before it has to answer" Style="{StaticResource Input}"/>
+                                <TextBox Text="{Binding MaxToolRounds, UpdateSourceTrigger=PropertyChanged}" ToolTip="Number from 1 to 50: how many times the model can look at the traces before it has to answer" Style="{StaticResource Input}"/>
                             </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="Seconds to wait" Style="{StaticResource Label}"/>
-                                <TextBox Text="{Binding TimeoutSeconds, UpdateSourceTrigger=LostFocus}" ToolTip="Seconds without an answer before giving up, from 10 to 3600. Large local models need more" Style="{StaticResource Input}"/>
+                                <TextBox Text="{Binding TimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" ToolTip="Seconds without an answer before giving up, from 10 to 3600. Large local models need more" Style="{StaticResource Input}"/>
                             </StackPanel>
                         </UniformGrid>
                     </StackPanel>

@@ -44,7 +44,7 @@ public sealed record TraceDto(long Id, DateTime Timestamp, DateTime Received, st
         var message = new SyslogMessage
         {
             Id = Id, Timestamp = Timestamp, ReceivedTime = Received, Hostname = Host ?? "", AppName = App ?? "", ProcessId = Pid, MessageId = MessageId ?? "",
-            Severity = Enum.TryParse<SyslogSeverity>(Severity, out var severity) ? severity : default,
+            Severity = Enum.TryParse<SyslogSeverity>(Severity, out var severity) ? severity : SyslogSeverity.Notice,
             Facility = Enum.TryParse<SyslogFacility>(Facility, out var facility) ? facility : default,
             Message = Message ?? "", FullMessage = Original ?? "", Source = Source ?? ""
         };
@@ -56,16 +56,16 @@ public sealed record TraceDto(long Id, DateTime Timestamp, DateTime Received, st
 public sealed record ConditionDto(string Property, ComparisonType Comparison, string[] Values, bool CaseSensitive);
 
 /// <summary>A color rule as it travels.</summary>
-public sealed partial record RuleDto(int Id, string Name, bool Active, string Background, string Foreground, bool Bold, bool Italic, ConditionDto[] Conditions, string Summary = null)
+public sealed partial record RuleDto(int Id, string Name, bool Active, string Background, string Foreground, bool Bold, bool Italic, ConditionDto[] Conditions, string Summary = null, ConditionMatch Match = ConditionMatch.All)
 {
     public static RuleDto From(ColorRule r) => new(r.Id, r.Name, r.IsActive, ToCss(r.Format.BackgroundColor, "Transparent"), ToCss(r.Format.ForegroundColor, "Black"), r.Format.IsBold, r.Format.IsItalic,
-        r.Conditions.Select(c => new ConditionDto(c.PropertyName, c.ComparisonType, [c.ComparisonValue, .. c.AlternativeValues], c.CaseSensitive)).ToArray(), r.Summary);
+        r.Conditions.Select(c => new ConditionDto(c.PropertyName, c.ComparisonType, [c.ComparisonValue, .. c.AlternativeValues], c.CaseSensitive)).ToArray(), r.Summary, r.Match);
 
     /// <summary>The rule as it came, without checking it.</summary>
     public ColorRule ToStoredRule() => new()
     {
         Id = Id, Name = Name, IsActive = Active, Format = new ColorFormat(Background, Foreground, Bold, Italic),
-        Conditions = [.. Conditions.Select(ToCondition)]
+        Match = Match, Conditions = [.. Conditions.Select(ToCondition)]
     };
 
     private static ColorCondition ToCondition(ConditionDto c) => new()
@@ -78,7 +78,8 @@ public sealed partial record RuleDto(int Id, string Name, bool Active, string Ba
     {
         if (Conditions is not { Length: > 0 and <= 50 }) return (null, "Add a filter: the rule needs at least one");
         if (!Color().IsMatch(Background ?? "") || !Color().IsMatch(Foreground ?? "")) return (null, "Write the colors like #1A2B3C");
-        var rule = new ColorRule { Id = Id, IsActive = Active, Format = new ColorFormat(Background, Foreground, Bold, Italic) };
+        if (!Enum.IsDefined(Match)) return (null, "There is a filter that is not valid");
+        var rule = new ColorRule { Id = Id, Match = Match, IsActive = Active, Format = new ColorFormat(Background, Foreground, Bold, Italic) };
         foreach (var c in Conditions)
         {
             if (c == null || !Enum.IsDefined(c.Comparison) || typeof(SyslogMessage).GetProperty(c.Property ?? "") == null) return (null, "There is a filter that is not valid");
@@ -86,6 +87,7 @@ public sealed partial record RuleDto(int Id, string Name, bool Active, string Ba
             // The database separates several values with |
             if (c.Values is not { Length: > 0 } || c.Values.Any(string.IsNullOrWhiteSpace) || c.Values.Skip(1).Any(v => v.Contains('|')))
                 return (null, $"Write or choose a value for {RuleField.NameOf(c.Property)}");
+            if (c.Comparison == ComparisonType.Between && DateRange.Parse(c.Values[0]) == null) return (null, $"Write a range of dates for {RuleField.NameOf(c.Property)}, with the start before the end");
             if (c.Comparison == ComparisonType.RegexMatch)
             {
                 try { _ = new Regex(c.Values[0]); }

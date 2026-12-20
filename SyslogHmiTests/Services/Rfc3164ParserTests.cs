@@ -286,10 +286,10 @@ namespace SyslogHmiTests.Services
             }
 
             /// <summary>
-            /// Verifies that a priority total outside the standard limits safely maps to Unknown enums.
+            /// Verifies that a priority total outside the standard limits is user.notice, as RFC 3164 4.3.3 says.
             /// </summary>
             [Fact]
-            public void WhenPriorityIsOutOfBoundsThenMapToUnknownEnumsSafely()
+            public void WhenPriorityIsOutOfBoundsThenItIsUserNotice()
             {
                 // Arrange
                 var input = "<999>Oct 11 22:14:15 host app: message";
@@ -299,8 +299,8 @@ namespace SyslogHmiTests.Services
 
                 // Assert
                 Assert.NotNull(result);
-                Assert.Equal(SyslogFacility.Unknown, result.Facility);
-                Assert.Equal(SyslogSeverity.Unknown, result.Severity);
+                Assert.Equal(SyslogFacility.User, result.Facility);
+                Assert.Equal(SyslogSeverity.Notice, result.Severity);
             }
 
             [Fact]
@@ -633,11 +633,10 @@ namespace SyslogHmiTests.Services
             }
 
             /// <summary>
-            /// Verifies the branch where priority is negative, validating the lower false boundary condition.
-            /// Covers the false block of: pri >= 0
+            /// Verifies the branch where priority is negative, which gives user.notice, as RFC 3164 4.3.3 says.
             /// </summary>
             [Fact]
-            public void WhenPriorityIsNegativeThenMapToUnknownEnums()
+            public void WhenPriorityIsNegativeThenItIsUserNotice()
             {
                 // Arrange - Negative numbers will fail the validation boundary
                 var input = "<-5>Oct 11 22:14:15 host app: message";
@@ -647,8 +646,8 @@ namespace SyslogHmiTests.Services
 
                 // Assert
                 Assert.NotNull(result);
-                Assert.Equal(SyslogFacility.Unknown, result.Facility);
-                Assert.Equal(SyslogSeverity.Unknown, result.Severity);
+                Assert.Equal(SyslogFacility.User, result.Facility);
+                Assert.Equal(SyslogSeverity.Notice, result.Severity);
             }
 
             /// <summary>

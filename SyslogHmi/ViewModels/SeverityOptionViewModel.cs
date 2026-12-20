@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -20,8 +20,7 @@ namespace SyslogHmi.ViewModels
             [SyslogSeverity.Warning] = "warning condition",
             [SyslogSeverity.Notice] = "normal, but worth knowing",
             [SyslogSeverity.Info] = "information",
-            [SyslogSeverity.Debug] = "details for developers",
-            [SyslogSeverity.Unknown] = "the trace did not say it"
+            [SyslogSeverity.Debug] = "details for developers"
         };
 
         private static readonly Dictionary<SyslogFacility, string> FacilityHints = new()
@@ -48,7 +47,7 @@ namespace SyslogHmi.ViewModels
         /// <summary>Name shown, such as "Warning" or "Local0".</summary>
         public string Name { get; init; } = string.Empty;
 
-        /// <summary>Number in the syslog protocol; -1 for unknown.</summary>
+        /// <summary>Number in the syslog protocol; -1 for a facility the trace did not say.</summary>
         public int Tag { get; init; }
 
         /// <summary>Number and meaning, for the tooltip.</summary>

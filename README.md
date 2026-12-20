@@ -10,7 +10,7 @@ A Windows desktop application that receives syslog messages over TCP and UDP, st
 - **Stores every trace** in a local SQLite database. The list shows the last ones (100,000 by default); **Search all stored** applies the same filters to everything.
 - **Follows the last traces live, or stays still** while you look at one, without losing what arrives.
 - **Filters** by hostname, application, message, severity, one or several facilities, and dates.
-- **Colors** the traces with rules that combine as many filters as you need.
+- **Colors** the traces with rules that combine as many filters as you need, with and / or.
 - **Queries** with SQL, read-only, with examples to start from.
 - **Answers questions** about the traces with an AI model that you run in LM Studio, Ollama or a similar program.
 - **Imports** CSV files with traces captured somewhere else.
@@ -69,7 +69,9 @@ Choosing a trace, scrolling down or sorting by a column pauses the list. To go b
 
 The list keeps the last 100,000 traces. In the properties of its **Show in tab** box you can choose up to 2,000,000; each 100,000 use about 40 MB of memory. All are stored anyway.
 
-The text filters accept several lines: a trace passes if it contains any of them. Right-click the list to choose the columns. **Clear list** only empties the list; the traces stay in the database.
+The text filters accept several lines: a trace passes if it contains any of them. Right-click the list to copy the chosen traces (the message, the original text or the visible columns) and to choose the columns. **Clear list** only empties the list; the traces stay in the database.
+
+Drag the tabs at the top to put them in order, or right-click one to move it. Live and Analysis remember their own order.
 
 ### Import CSV
 
@@ -85,10 +87,10 @@ The text filters accept several lines: a trace passes if it contains any of them
 ![Color rules: the first one that matches gives its colors](docs/images/color-rules.png)
 
 1. Press **New rule**, or click an existing one to edit it.
-2. Press **Add filter** and choose a field: severity, facility, hostname, application, message, process ID, message ID or original text. Add as many as you need.
+2. Press **Add filter** and choose a field: severity, facility, hostname, application, message, process ID, message ID, original text, or the date of the trace or of its reception. Add as many as you need.
 3. Choose the **Background** and **Text** colors, from the palette or as `#RRGGBB`, and press **Save rule**.
 
-A trace has to pass all the filters of the rule. In severity and facility you can check several values, and one is enough. The texts can be compared with contains, does not contain, is, is not, starts with, ends with, or a regular expression.
+Choose whether a trace has to pass **all** the filters of the rule (and) or **any** of them (or). In severity and facility you can check several values, and one is enough. The texts can be compared with contains, does not contain, is, is not, starts with, ends with, or a regular expression.
 
 For example, *Hostname contains `web`*, *Application is `nginx`* and *Severity Error or Critical* colors only the serious problems of nginx on the web servers.
 
@@ -170,13 +172,13 @@ The **Pipeline** tab draws the way of the traces: boxes joined by arrows, from t
 - Drag a box to the canvas, or press its **+**. Drag from the circle on the right of a box to another box to join them. **Delete** removes the selected box or arrow.
 - **Apply** puts it in use; until then nothing changes. **Discard changes** goes back to the one in use, and **Default** to the first one: Input → Show in tab + Store in DB in the local database, which is what the application always did.
 - **Save as...** and **Open...** keep pipelines in `.pipeline.json` files.
-- Each box shows how many traces entered it. Problems, such as a box that is not joined or two inputs on the same port, are listed before you can apply.
+- Each box shows its traces: a tab, those in its list; the local database, the stored ones; the others, those that entered since the reception started. Problems, such as a box that is not joined or two inputs on the same port, are listed before you can apply.
 
 | Box | What it does | Properties |
 | --- | --- | --- |
 | **Input** | Receives traces. There can be several, each with its own ports | TCP and UDP ports, only from this computer |
-| **Discard filter** | Takes out the traces that meet all its conditions; the rest go on | Conditions, as in the color rules |
-| **Filter** | Lets through only the traces that meet all its conditions | Conditions |
+| **Discard filter** | Takes out the traces that meet its conditions, all or any of them; the rest go on | Conditions, as in the color rules |
+| **Filter** | Lets through only the traces that meet its conditions, all or any of them. To mix both, put one filter after another | Conditions |
 | **Show in tab** | A live tab at the top of the window, next to the others | Name, how many traces it keeps; in a service, also how many it keeps there |
 | **Store in DB** | Stores in a database: see [Storage](#storage) | Database, its connection and its limits |
 | **Store in file** | Writes text files, like the file sinks of Serilog | Folder, name, a new file each hour, day or month, largest size, files and days to keep, format: text with a template, CSV, JSON lines or the original text |
@@ -185,6 +187,10 @@ The **Pipeline** tab draws the way of the traces: boxes joined by arrows, from t
 What to know:
 
 - A trace that arrives to a box by two ways goes in once, and once in each database.
+- A filter can look for one thing **or** another. The one below keeps the traces with any of two texts:
+
+![A filter box with two conditions, where any of them is enough](docs/images/pipeline-filter.png)
+
 - Files are named like `syslog-20261215.log`, then `syslog-20261215_001.log` when the size is reached. After a restart they go on in the same file. Only the files of the box are deleted by its limits.
 - If a file cannot be written or the other server does not answer, the traces wait in memory, the problem is shown and it tries again every few seconds.
 - In a service, the files are written inside its own `Files` folder, in `%ProgramData%\DilanSyslogHmi`. The pipeline can only name folders inside it.
@@ -199,7 +205,7 @@ In **Analysis**, the **Analysis pipeline** tab says what to read and where the r
 
 | Box | What it does |
 | --- | --- |
-| **Source** | Reads the last traces of the local database, a SQLite file, a server database or a CSV file. Property: how many |
+| **Source** | Reads the last traces of the local database, a SQLite file, a server database or a CSV file. Property: how many; 0 is all of them |
 | **Discard filter**, **Filter** | As in Live |
 | **Show in tab** | A tab with the results, at the top. It does not change until the next Run |
 | **Store in file** | Exports the results to files |

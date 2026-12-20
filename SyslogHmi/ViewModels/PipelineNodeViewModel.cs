@@ -90,7 +90,7 @@ namespace SyslogHmi.ViewModels
         public string Summary => Kind switch
         {
             NodeKind.Input => $"TCP {InputTcp} · UDP {InputUdp}" + (InputLocalOnly ? " · local" : ""),
-            NodeKind.Discard or NodeKind.Filter => Filters.Count == 0 ? "No conditions" : $"{Filters.Count} condition{(Filters.Count == 1 ? "" : "s")}",
+            NodeKind.Discard or NodeKind.Filter => Filters.Count == 0 ? "No conditions" : Filters.Count == 1 ? "1 condition" : $"{(FilterMatch == ConditionMatch.Any ? "Any" : "All")} of {Filters.Count} conditions",
             NodeKind.StoreInFile => FileName,
             NodeKind.Resend => $"{ResendProtocol.ToString().ToUpperInvariant()} {(ResendHost.Length > 0 ? ResendHost : "?")}:{ResendPort}",
             NodeKind.ShowInTab => IsAnalysis ? "Results tab" : "Live tab",
@@ -104,10 +104,19 @@ namespace SyslogHmi.ViewModels
             _ => $"{DatabaseOptions.NameOf(DatabaseKind)} · {DatabaseTable}"
         };
 
-        /// <summary>Traces that went into it, while it runs.</summary>
+        /// <summary>The traces a tab shows or the local database has; for the rest, those that went into it while it runs.</summary>
         public string CountText { get; private set => SetProperty(ref field, value); } = string.Empty;
 
-        internal void ShowCount(long? count) => CountText = count is { } c ? c.ToString("N0", CultureInfo.CurrentCulture) + " traces" : string.Empty;
+        internal void ShowCount(long? count) => CountText = count is { } c ? $"{c.ToString("N0", CultureInfo.CurrentCulture)} {CountName}" : string.Empty;
+
+        private string CountName => Kind switch
+        {
+            NodeKind.Input => "received",
+            NodeKind.Filter or NodeKind.Discard => "checked",
+            NodeKind.ShowInTab => "in the list",
+            NodeKind.StoreInDb when IsLocalDatabase => "stored",
+            _ => "traces"
+        };
 
         // Input
         public int InputTcp { get => _node.Input?.TcpPort ?? 0; set { _node.Input.TcpPort = value; Changed(); } }
@@ -119,11 +128,14 @@ namespace SyslogHmi.ViewModels
         public IReadOnlyList<FilterMenuItem> FilterMenu { get; }
         public ICommand RemoveFilterCommand { get; }
 
-        public string FilterHint => Kind == NodeKind.Discard
-            ? "The traces that meet all these conditions are taken out. The rest go on."
-            : "Only the traces that meet all these conditions go on. For one condition or another, use two filters side by side.";
+        public ConditionMatch FilterMatch { get => _node.Filter?.Match ?? default; set { _node.Filter.Match = value; Changed(); } }
+
+        public string FilterHint => (Kind == NodeKind.Discard
+            ? "The traces that meet these conditions are taken out. The rest go on."
+            : "Only the traces that meet these conditions go on.") + " To mix and with or, put one filter after another.";
 
         // Show in tab
+        public string TabKeepLabel => IsAnalysis ? "Traces in the list, the newest ones (0: all)" : "Traces in the list (1,000 to 2,000,000)";
         public int TabKeep { get => _node.Tab?.Keep ?? 0; set { _node.Tab.Keep = value; Changed(); } }
         public int TabKeepInService { get => _node.Tab?.KeepInService ?? 0; set { _node.Tab.KeepInService = value; Changed(); } }
 

@@ -55,6 +55,8 @@ namespace SyslogHmi.Models
                 return false;
             }
 
+            if (ComparisonType == ComparisonType.Between) return Range?.Contains(PropertyName == nameof(SyslogMessage.ReceivedTime) ? message.ReceivedTime : message.Timestamp) ?? false;
+
             var propertyValue = GetPropertyValue(message);
             if (propertyValue == null)
             {
@@ -73,6 +75,22 @@ namespace SyslogHmi.Models
             }
 
             return matchesPrimary;
+        }
+
+        private DateRange _range;
+        private string _rangeText; // The text _range was read from
+
+        /// <summary>The dates of a Between condition; null if its value is not a range.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public DateRange Range
+        {
+            get
+            {
+                if (ReferenceEquals(_rangeText, ComparisonValue)) return _range;
+                _range = DateRange.Parse(ComparisonValue);
+                _rangeText = ComparisonValue; // After the range: other threads may be reading it
+                return _range;
+            }
         }
 
         /// <summary>
@@ -140,6 +158,7 @@ namespace SyslogHmi.Models
                 nameof(SyslogMessage.ProcessId) => message.ProcessId.ToString(),
                 nameof(SyslogMessage.MessageId) => message.MessageId,
                 nameof(SyslogMessage.Timestamp) => message.Timestamp.ToString(),
+                nameof(SyslogMessage.ReceivedTime) => message.ReceivedTime.ToString(),
                 _ => null
             };
         }
@@ -174,6 +193,9 @@ namespace SyslogHmi.Models
         EndsWith,
         GreaterThan,
         LessThan,
-        RegexMatch
+        RegexMatch,
+
+        /// <summary>The date is in a range. See <see cref="DateRange"/>.</summary>
+        Between
     }
 }

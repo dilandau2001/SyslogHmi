@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -23,12 +24,34 @@ namespace SyslogHmi.ViewModels
             Service = new ServiceViewModel(settings, service ?? new ServiceManager(), dialogs);
             settings.Changed += (_, _) => StartListeningOnLaunch = settings.Current.StartListeningOnLaunch; // The service turns it off
             _settings = settings;
-            SaveCommand = new RelayCommand(_ => Save());
-            RevertCommand = new RelayCommand(_ => { Load(); Status = "Changes discarded"; });
+            SaveCommand = new RelayCommand(_ => Save(), _ => HasChanges);
+            RevertCommand = new RelayCommand(_ => { Load(); Status = "Changes discarded"; }, _ => HasChanges);
             TestConnectionCommand = new AsyncRelayCommand(TestConnectionAsync);
             ClearKeyCommand = new RelayCommand(_ => { HasStoredKey = false; ApiKey = string.Empty; }, _ => HasStoredKey);
             OpenDataFolderCommand = new RelayCommand(_ => OpenDataFolder());
             Load();
+            PropertyChanged += (_, change) =>
+            {
+                if (_loading || change.PropertyName is nameof(HasChanges) or nameof(Status) or nameof(ConnectionStatus)) return;
+                LookForChanges();
+                if (HasChanges) Status = string.Empty;
+            };
+        }
+
+        private bool _loading;
+
+        /// <summary>Something is different from what is saved. Save and Discard changes are only enabled then.</summary>
+        public bool HasChanges { get; private set => SetProperty(ref field, value); }
+
+        private void LookForChanges()
+        {
+            var s = _settings.Current;
+            var changed = StartListeningOnLaunch != s.StartListeningOnLaunch || (BaseUrl ?? "") != s.Ai.BaseUrl || (Model ?? "").Trim() != s.Ai.Model
+                || ApiKey.Length > 0 || HasStoredKey != s.Ai.ProtectedApiKey.Length > 0
+                || ParseNumber(TemperatureText) != s.Ai.Temperature || MaxToolRounds != s.Ai.MaxToolRounds || TimeoutSeconds != s.Ai.TimeoutSeconds;
+            if (changed == HasChanges) return;
+            HasChanges = changed;
+            CommandManager.InvalidateRequerySuggested();
         }
 
         /// <summary>The Windows service and its web page.</summary>
@@ -54,7 +77,14 @@ namespace SyslogHmi.ViewModels
         public string ApiKey { get; set => SetProperty(ref field, value); } = string.Empty;
 
         public bool HasStoredKey { get; private set => SetProperty(ref field, value); }
-        public double Temperature { get; set => SetProperty(ref field, value); }
+        public double Temperature { get => ParseNumber(TemperatureText) ?? _settings.Current.Ai.Temperature; set => TemperatureText = value.ToString(CultureInfo.InvariantCulture); }
+
+        /// <summary>As it is being written: a number would lose the point of "0." before the next digit.</summary>
+        public string TemperatureText { get; set => SetProperty(ref field, value); } = string.Empty;
+
+        private static double? ParseNumber(string text) =>
+            double.TryParse(text?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
+
         public int MaxToolRounds { get; set => SetProperty(ref field, value); }
         public int TimeoutSeconds { get; set => SetProperty(ref field, value); }
         public ObservableCollection<string> Models { get; } = [];
@@ -77,6 +107,7 @@ namespace SyslogHmi.ViewModels
 
         private void Load()
         {
+            _loading = true;
             var s = _settings.Current;
             StartListeningOnLaunch = s.StartListeningOnLaunch;
             BaseUrl = s.Ai.BaseUrl;
@@ -86,10 +117,18 @@ namespace SyslogHmi.ViewModels
             TimeoutSeconds = s.Ai.TimeoutSeconds;
             HasStoredKey = s.Ai.ProtectedApiKey.Length > 0;
             ApiKey = string.Empty;
+            _loading = false;
+            LookForChanges();
         }
 
         private void Save()
         {
+            if (ParseNumber(TemperatureText) == null)
+            {
+                Status = "Write the temperature as a number from 0 to 2";
+                return;
+            }
+
             string url;
             try { url = ChatClient.NormalizeUrl(BaseUrl); }
             catch (ModelException ex)

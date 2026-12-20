@@ -1,4 +1,4 @@
-﻿using SyslogHmi.Models;
+using SyslogHmi.Models;
 using System;
 
 namespace SyslogHmi.Extensions
@@ -24,12 +24,12 @@ namespace SyslogHmi.Extensions
         /// Converts an integer severity value to its corresponding SyslogSeverity enum representation.
         /// </summary>
         /// <param name="severityValue">The raw isolated numerical integer value of the severity chunk.</param>
-        /// <returns>A valid SyslogSeverity enum token, or SyslogSeverity.Unknown if out of legal bounds.</returns>
+        /// <returns>A valid SyslogSeverity enum token, or SyslogSeverity.Notice if out of legal bounds: it is what RFC 3164 gives to a message without a valid priority.</returns>
         public static SyslogSeverity ToSyslogSeverity(this int severityValue)
         {
             return Enum.IsDefined(typeof(SyslogSeverity), severityValue)
                 ? (SyslogSeverity)severityValue
-                : SyslogSeverity.Unknown;
+                : SyslogSeverity.Notice;
         }
     }
 }

@@ -129,7 +129,7 @@ namespace SyslogHmi.Services
             // With only the original text, the rest is taken from its header
             var message = columns.ContainsKey("Message") ? null : SyslogListener.ToMessage(_parser, full, null);
             var parsed = message != null;
-            message ??= new SyslogMessage { Message = text, FullMessage = full.Length > 0 ? full : text, Severity = SyslogSeverity.Unknown, Facility = SyslogFacility.Unknown };
+            message ??= new SyslogMessage { Message = text, FullMessage = full.Length > 0 ? full : text, Severity = SyslogSeverity.Notice, Facility = SyslogFacility.Unknown };
             message.ReceivedTime = now;
 
             if (Get("Hostname") is { Length: > 0 } host) message.Hostname = host;
@@ -166,7 +166,7 @@ namespace SyslogHmi.Services
         internal static SyslogSeverity ToSeverity(string text) =>
             int.TryParse(text, out var number) ? number.ToSyslogSeverity()
             : Severities.TryGetValue(text, out var known) ? known
-            : Enum.TryParse<SyslogSeverity>(text, true, out var severity) ? severity : SyslogSeverity.Unknown;
+            : Enum.TryParse<SyslogSeverity>(text, true, out var severity) ? severity : SyslogSeverity.Notice; // Every syslog severity is one of eight: this is the one of a trace that does not say it
 
         internal static SyslogFacility ToFacility(string text) =>
             int.TryParse(text, out var number) ? number.ToSyslogFacility()

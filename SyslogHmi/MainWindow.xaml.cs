@@ -1,5 +1,8 @@
+using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using SyslogHmi.Models;
 using SyslogHmi.ViewModels;
 
@@ -35,6 +38,62 @@ namespace SyslogHmi
         private void About_Click(object sender, RoutedEventArgs e) => ShowAbout();
 
         private void About_Click(object sender, System.Windows.Input.ExecutedRoutedEventArgs e) => ShowAbout();
+
+        // The tabs are dragged to put them in order. The strip takes the mouse: the list would choose each tab it goes over
+        private PageEntry _pressedTab;
+        private Point _pressedAt;
+
+        private void Tabs_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            _pressedTab = (e.OriginalSource as FrameworkElement)?.DataContext as PageEntry;
+            _pressedAt = e.GetPosition(TabStrip);
+        }
+
+        private void Tabs_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (_pressedTab == null || TabStrip.IsMouseCaptured) return;
+            if (e.LeftButton != MouseButtonState.Pressed) _pressedTab = null;
+            else if (Math.Abs(e.GetPosition(TabStrip).X - _pressedAt.X) > SystemParameters.MinimumHorizontalDragDistance * 2) TabStrip.CaptureMouse();
+        }
+
+        private void TabStrip_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_pressedTab != null && TabStrip.IsMouseCaptured) DragTab(_pressedTab, e.GetPosition(Tabs));
+        }
+
+        private void TabStrip_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (TabStrip.IsMouseCaptured) TabStrip.ReleaseMouseCapture();
+            _pressedTab = null;
+        }
+
+        private void TabStrip_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (e.OriginalSource == TabStrip) _pressedTab = null;
+        }
+
+        /// <summary>The tab takes the place of the one under the mouse once it has passed the middle of it.</summary>
+        internal void DragTab(PageEntry tab, Point at)
+        {
+            var now = _viewModel.Pages.IndexOf(tab);
+            for (var i = 0; i < _viewModel.Pages.Count; i++)
+            {
+                if (i == now || Tabs.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem item) continue;
+                var place = item.TransformToAncestor(Tabs).TransformBounds(new Rect(item.RenderSize));
+                if (!place.Contains(at)) continue;
+                var middle = place.Left + place.Width / 2;
+                if (i < now ? at.X < middle : at.X > middle) _viewModel.MovePage(tab, i);
+                return;
+            }
+        }
+
+        private void MoveTabLeft_Click(object sender, RoutedEventArgs e) => MoveTab(sender, -1);
+        private void MoveTabRight_Click(object sender, RoutedEventArgs e) => MoveTab(sender, 1);
+
+        private void MoveTab(object sender, int step)
+        {
+            if ((sender as FrameworkElement)?.DataContext is PageEntry tab) _viewModel.MovePage(tab, _viewModel.Pages.IndexOf(tab) + step);
+        }
 
         private void RestorePosition(WindowSettings saved)
         {

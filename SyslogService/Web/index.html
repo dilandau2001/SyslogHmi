@@ -70,7 +70,8 @@
       <form id="rule-form" class="card">
         <h2 id="rule-title"></h2>
         <label>Name (optional) <input id="rule-name" maxlength="200" title="If it is empty, the rule is named after its filters"></label>
-        <h3>When a trace passes all these filters</h3>
+        <h3>When a trace passes these filters</h3>
+        <label>Filters needed <select id="rule-match" title="All: a trace has to pass every filter. Any: one of them is enough, for example one text or another"><option value="All">All of them (and)</option><option value="Any">Any of them (or)</option></select></label>
         <div id="conditions"></div>
         <select id="add-filter" title="Adds a filter. Combine as many as you need"><option value="">+ Add filter</option></select>
         <h3>Show it like this</h3>

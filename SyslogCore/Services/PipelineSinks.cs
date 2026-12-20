@@ -21,15 +21,18 @@ namespace SyslogHmi.Services
     public sealed class TabOutput
     {
         private readonly Lock _lock = new();
+        private readonly bool _grows;
         private SyslogMessage[] _ring;
         private long _last;
         private int _count; // Traces held, the last ones
 
+        /// <param name="capacity">Most traces it holds; 0 is no limit.</param>
         public TabOutput(string nodeId, string title, int capacity)
         {
             NodeId = nodeId;
             Title = title;
-            _ring = new SyslogMessage[Math.Max(capacity, 1)];
+            _grows = capacity <= 0;
+            _ring = new SyslogMessage[_grows ? 1_024 : capacity];
         }
 
         public string NodeId { get; }
@@ -56,6 +59,7 @@ namespace SyslogHmi.Services
 
         private void Put(SyslogMessage message)
         {
+            if (_grows && _count == _ring.Length) Resize(_ring.Length * 2);
             _ring[++_last % _ring.Length] = message;
             _count = Math.Min(_count + 1, _ring.Length);
         }

@@ -338,6 +338,7 @@ function editRule(rule) {
   editing = rule;
   $('rule-title').textContent = rule ? 'Edit rule' : 'New rule';
   $('rule-name').value = rule?.name ?? '';
+  $('rule-match').value = rule?.match ?? 'All';
   $('background').value = hex(rule?.background ?? '#fde2e1', '#ffffff');
   $('foreground').value = hex(rule?.foreground ?? '#9b1c1c', '#000000');
   $('bold').checked = rule?.bold ?? false;
@@ -350,6 +351,20 @@ function editRule(rule) {
 }
 
 const optionsOf = property => ({ Severity: fields.severities, Facility: fields.facilities })[property];
+
+const isDate = property => fields.fields.find(f => f.property === property)?.isDate ?? false;
+
+// A range is written as two UTC dates: 2026-12-01T08:00Z/2026-12-01T09:30Z. The page shows them in local time
+function dateInputs(c) {
+  const toLocal = utc => utc ? local(utc).slice(0, 16).replace(' ', 'T') : '';
+  const toUtc = text => text ? new Date(text).toISOString().slice(0, 16) + 'Z' : '';
+  const [from, to] = (c.values[0] ?? '/').split('/');
+  const input = (value, name, title) => element('input', { type: 'datetime-local', value: toLocal(value), ariaLabel: name, title });
+  const start = input(from, 'From', 'First minute, in your local time. Empty: from the beginning');
+  const end = input(to, 'To', 'Last minute, included, in your local time. Empty: without an end');
+  for (const box of [start, end]) box.addEventListener('change', () => { c.values = [`${toUtc(start.value)}/${toUtc(end.value)}`]; });
+  return [start, end];
+}
 
 function showConditions() {
   $('conditions').replaceChildren(...conditions.map((c, i) => {
@@ -368,6 +383,7 @@ function conditionInputs(c, field) {
     box.addEventListener('change', () => { c.values = [...box.querySelectorAll('input:checked')].map(i => i.value); });
     return [box];
   }
+  if (c.comparison === 'Between') return dateInputs(c);
   // A condition this editor cannot change is shown and kept
   if (options || !field || !COMPARISONS[c.comparison] || c.values.length > 1) return [element('span', { textContent: `${c.comparison} ${c.values.join(' or ')}` })];
 
@@ -390,13 +406,13 @@ $('new-rule').addEventListener('click', () => editRule(null));
 $('add-filter').addEventListener('change', () => {
   const property = $('add-filter').value;
   $('add-filter').value = '';
-  conditions.push({ property, comparison: optionsOf(property) ? 'Equals' : 'Contains', values: [], caseSensitive: false });
+  conditions.push({ property, comparison: optionsOf(property) ? 'Equals' : isDate(property) ? 'Between' : 'Contains', values: [], caseSensitive: false });
   showConditions();
 });
 $('rule-form').addEventListener('submit', async e => {
   e.preventDefault();
   try {
-    const saved = await api('rules', { json: { id: editing?.id ?? 0, name: $('rule-name').value, active: editing?.active ?? true, ...style(), conditions } });
+    const saved = await api('rules', { json: { id: editing?.id ?? 0, name: $('rule-name').value, active: editing?.active ?? true, match: $('rule-match').value, ...style(), conditions } });
     await loadRules();
     editRule(saved);
     await loadTraces();
