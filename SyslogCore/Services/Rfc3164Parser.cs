@@ -28,10 +28,10 @@ namespace SyslogHmi.Services
             if (!int.TryParse(priSpan, out var pri))
                 return null;
 
-            var isValidPri = pri >= 0 && pri <= 191;
+            if (pri is < 0 or > 191) pri = 13; // user.notice, what the RFC gives to a message without a valid priority (4.3.3)
 
-            var facilityValue = isValidPri ? (pri >> 3) & 0x1F : -1;
-            var severityValue = isValidPri ? pri & 0x07 : -1;
+            var facilityValue = (pri >> 3) & 0x1F;
+            var severityValue = pri & 0x07;
 
             var message = new SyslogMessage
             {

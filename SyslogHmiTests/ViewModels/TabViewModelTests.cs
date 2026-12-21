@@ -72,6 +72,30 @@ public class SqlAnalysisViewModelTests : DatabaseTest
         Assert.False(_sql.IsExecuting);
     }
 
+    /// <summary>SQLite forgets an interruption that comes before the query starts: it went on for ever.</summary>
+    [Fact]
+    public async Task AQueryCancelledAsItStartsAlsoStops()
+    {
+        const string endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n";
+        _sql.QueryText = endless;
+        var running = _sql.ExecuteQueryAsync();
+        _sql.CancelQueryCommand.Execute(null);
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("Query cancelled", _sql.StatusMessage);
+
+        // At any moment of the start
+        for (var i = 0; i < 100; i++)
+        {
+            using var stop = new CancellationTokenSource();
+            var query = Task.Run(() => Database.ExecuteQuery(endless, 10, stop.Token));
+            Thread.SpinWait(i * 500);
+            stop.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => query.WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+
+        Assert.Equal(2L, Database.ExecuteQuery("SELECT COUNT(*) FROM SyslogMessages", 1).Rows[0][0]); // And the next ones work
+    }
+
     [Fact]
     public async Task EveryExampleRuns()
     {

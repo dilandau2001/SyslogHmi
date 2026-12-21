@@ -53,7 +53,7 @@ public class CsvImportTests : DatabaseTest
         Assert.Equal(new DateTime(2026, 3, 4, 3, 6, 7, DateTimeKind.Utc), excel.Timestamp);
 
         var ansi = ImportOne("Fecha,Equipo,Mensaje\n1772600767,servidor,conexión perdida", Encoding.Latin1);
-        Assert.Equal(("conexión perdida", SyslogSeverity.Unknown, 2026), (ansi.Message, ansi.Severity, ansi.Timestamp.Year));
+        Assert.Equal(("conexión perdida", SyslogSeverity.Notice, 2026), (ansi.Message, ansi.Severity, ansi.Timestamp.Year));
 
         var raw = ImportOne("raw\n<34>Oct 11 22:14:15 mymachine su: failed");
         Assert.Equal(("mymachine", SyslogSeverity.Critical, SyslogFacility.Auth), (raw.Hostname, raw.Severity, raw.Facility));

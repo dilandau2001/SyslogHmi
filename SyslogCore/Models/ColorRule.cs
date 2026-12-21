@@ -20,9 +20,12 @@ namespace SyslogHmi.Models
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// The set of conditions that must all evaluate to true for this rule to apply.
+        /// The conditions for this rule to apply. See <see cref="Match"/>.
         /// </summary>
         public ObservableCollection<ColorCondition> Conditions { get; set; } = [];
+
+        /// <summary>All the conditions are needed, or one is enough.</summary>
+        public ConditionMatch Match { get; set; }
 
         /// <summary>
         /// Formatting to apply when the rule matches (colors, font style).
@@ -41,11 +44,12 @@ namespace SyslogHmi.Models
         public int Priority { get; set; } = 0;
 
         /// <summary>The conditions in words, for the list of rules.</summary>
-        public string Summary => Conditions.Count == 0 ? "No conditions" : string.Join(" and ", Conditions.Select(Describe));
+        public string Summary => Conditions.Count == 0 ? "No conditions" : string.Join(Match == ConditionMatch.Any ? " or " : " and ", Conditions.Select(Describe));
 
         /// <summary>One condition in words.</summary>
         internal static string Describe(ColorCondition condition)
         {
+            if (condition.ComparisonType == ComparisonType.Between) return $"{RuleField.NameOf(condition.PropertyName)} {condition.Range?.Describe() ?? "is not valid"}";
             var values = condition.AlternativeValues.Prepend(condition.ComparisonValue).Select(value => condition.PropertyName switch
             {
                 nameof(SyslogMessage.Severity) when Enum.TryParse<SyslogSeverity>(value, out var severity) => severity.ToString(),
@@ -69,15 +73,14 @@ namespace SyslogHmi.Models
 
         /// <summary>
         /// Determines whether this rule matches the provided SyslogMessage.
-        /// All conditions must match (logical AND) and the rule must be active.
+        /// The rule must be active.
         /// </summary>
         public bool Matches(SyslogMessage message)
         {
             if (!IsActive) return false;
             if (Conditions.Count == 0) return false;
 
-            // All conditions must match (AND logic)
-            return Conditions.All(c => c.Evaluate(message));
+            return Match.Test(Conditions, message);
         }
     }
 }

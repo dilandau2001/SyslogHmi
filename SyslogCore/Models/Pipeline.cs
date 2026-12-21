@@ -42,9 +42,12 @@ namespace SyslogHmi.Models
         public bool LocalOnly { get; set; }
     }
 
-    /// <summary>The traces that pass all the conditions go on (Filter) or are taken out (Discard).</summary>
+    /// <summary>The traces that meet the conditions go on (Filter) or are taken out (Discard).</summary>
     public sealed class FilterOptions
     {
+        /// <summary>All the conditions are needed, or one is enough.</summary>
+        public ConditionMatch Match { get; set; }
+
         public List<ColorCondition> Conditions { get; set; } = [];
     }
 
@@ -54,7 +57,7 @@ namespace SyslogHmi.Models
         /// <summary>Traces of the tab a service keeps for the windows that connect to it.</summary>
         public int KeepInService { get; set; } = 20_000;
 
-        /// <summary>Most traces the list of the window keeps. The rest stay in the database.</summary>
+        /// <summary>Most traces the list of the window keeps. The rest stay in the database. In an analysis, 0 is all of them.</summary>
         public int Keep { get; set; } = 100_000;
     }
 
@@ -89,7 +92,7 @@ namespace SyslogHmi.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public StorageSettings Storage { get; set; }
 
-        /// <summary>Source: most traces read, the newest ones.</summary>
+        /// <summary>Source: most traces read, the newest ones; 0 is all of them.</summary>
         public int Limit { get; set; } = 100_000;
 
         [JsonIgnore]
@@ -187,17 +190,19 @@ namespace SyslogHmi.Models
         }
 
         /// <summary>Adds the options its kind needs and takes out the others.</summary>
-        internal void Complete()
+        internal void Complete(bool isAnalysis = false)
         {
             Title ??= string.Empty;
             Input = Kind == NodeKind.Input ? Input ?? new() : null;
             Filter = Kind is NodeKind.Discard or NodeKind.Filter ? Filter ?? new() : null;
+            if (Filter != null) Filter.Conditions ??= [];
             Filter?.Conditions.RemoveAll(c => c == null);
+            if (Filter != null && !Enum.IsDefined(Filter.Match)) Filter.Match = ConditionMatch.All;
             Tab = Kind == NodeKind.ShowInTab ? Tab ?? new() : null;
             File = Kind == NodeKind.StoreInFile ? File ?? new() : null;
             Resend = Kind == NodeKind.Resend ? Resend ?? new() : null;
             Database = Kind is NodeKind.StoreInDb or NodeKind.Source ? Database ?? new() : null;
-            if (Tab != null) (Tab.KeepInService, Tab.Keep) = (Math.Clamp(Tab.KeepInService, 1_000, 500_000), Tab.Keep == 0 ? 100_000 : Math.Clamp(Tab.Keep, 1_000, 2_000_000));
+            if (Tab != null) (Tab.KeepInService, Tab.Keep) = (Math.Clamp(Tab.KeepInService, 1_000, 500_000), Tab.Keep == 0 ? isAnalysis ? 0 : 100_000 : Math.Clamp(Tab.Keep, 1_000, 2_000_000));
             if (Database is { } db)
             {
                 if (!Enum.IsDefined(db.Kind) || Kind == NodeKind.StoreInDb && db.Kind == DatabaseKind.Csv) db.Kind = DatabaseKind.Local;
@@ -205,7 +210,7 @@ namespace SyslogHmi.Models
                 db.Table = string.IsNullOrWhiteSpace(db.Table) ? DatabaseOptions.DefaultTable : db.Table.Trim();
                 db.HasPassword = db.HasPassword || db.Password.Length > 0 || !string.IsNullOrEmpty(db.ProtectedPassword);
                 db.Storage = Kind == NodeKind.StoreInDb ? (db.Storage ?? new()).Sanitized() : null;
-                db.Limit = Math.Clamp(db.Limit == 0 ? 100_000 : db.Limit, 1, 2_000_000);
+                db.Limit = Math.Max(db.Limit, 0);
             }
 
             if (File != null)
@@ -261,7 +266,7 @@ namespace SyslogHmi.Models
             var source = PipelineNode.Create(NodeKind.Source, 40, 120);
             source.Id = "local";
             var tab = PipelineNode.Create(NodeKind.ShowInTab, 320, 120);
-            (tab.Id, tab.Title) = ("stored", "Stored traces");
+            (tab.Id, tab.Title, tab.Tab.Keep) = ("stored", "Stored traces", 0); // As many as the Source reads
             return new Pipeline { Name = "Stored traces", Mode = PipelineMode.Analysis, Nodes = [source, tab], Links = [new(source.Id, tab.Id)] }.Sanitized();
         }
 
@@ -359,7 +364,7 @@ namespace SyslogHmi.Models
             foreach (var node in Nodes)
             {
                 if (string.IsNullOrWhiteSpace(node.Id) || Nodes.Count(n => n.Id == node.Id) > 1) node.Id = Guid.NewGuid().ToString("N")[..8];
-                node.Complete();
+                node.Complete(IsAnalysis);
             }
 
             Links = (Links ?? []).Where(l => l != null).Distinct().ToList();
@@ -406,6 +411,9 @@ namespace SyslogHmi.Models
                         break;
                     case NodeKind.Discard or NodeKind.Filter when node.Filter.Conditions.FirstOrDefault(c => c.ComparisonType == ComparisonType.RegexMatch && !IsRegex(c.ComparisonValue)) is { } bad:
                         problems.Add($"{name}: \"{bad.ComparisonValue}\" is not a valid regular expression");
+                        break;
+                    case NodeKind.Discard or NodeKind.Filter when node.Filter.Conditions.Any(c => c.ComparisonType == ComparisonType.Between && c.Range == null):
+                        problems.Add($"{name}: the range of dates is not valid");
                         break;
                     case NodeKind.ShowInTab when node.Title.Trim().Length == 0:
                         problems.Add("Show in tab: write the name of the tab");

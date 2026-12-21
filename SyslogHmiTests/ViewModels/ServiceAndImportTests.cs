@@ -46,6 +46,7 @@ public class ServiceAndImportTests : DatabaseTest
 
         async Task Expect(string status)
         {
+            await Wait.Until(() => view.InstallCommand.CanExecute(null), "the last one ends"); // The text comes a moment before
             view.InstallCommand.Execute(null);
             await Wait.Until(() => view.Status.Contains(status), status + " / " + view.Status);
         }

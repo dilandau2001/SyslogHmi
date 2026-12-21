@@ -121,6 +121,7 @@ namespace SyslogHmi.ViewModels
                 Name = rule.Name + " (copy)",
                 IsActive = rule.IsActive,
                 Format = rule.Format.Clone(),
+                Match = rule.Match,
                 Conditions = new ObservableCollection<ColorCondition>(rule.Conditions)
             };
             ColorRules.Insert(ColorRules.IndexOf(rule) + 1, copy);

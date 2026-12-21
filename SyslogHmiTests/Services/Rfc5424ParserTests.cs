@@ -89,16 +89,16 @@ namespace SyslogHmiTests.Services
             }
 
             /// <summary>
-            /// Verifies that a priority total outside the standard limits safely maps to Unknown enums.
+            /// Verifies that a priority total outside the standard limits is user.notice, as RFC 3164 4.3.3 says.
             /// </summary>
             [Fact]
-            public void WhenPriorityIsOutOfBoundsThenMapToUnknownEnumsSafely()
+            public void WhenPriorityIsOutOfBoundsThenItIsUserNotice()
             {
                 string input = "<999>1 2026-05-27T22:14:15Z host app - - msg";
                 var result = _testedClass.Parse(input);
                 Assert.NotNull(result);
-                Assert.Equal(SyslogFacility.Unknown, result.Facility);
-                Assert.Equal(SyslogSeverity.Unknown, result.Severity);
+                Assert.Equal(SyslogFacility.User, result.Facility);
+                Assert.Equal(SyslogSeverity.Notice, result.Severity);
             }
 
             /// <summary>
@@ -115,16 +115,16 @@ namespace SyslogHmiTests.Services
             }
 
             /// <summary>
-            /// Verifies that a priority total matching a negative bounds converts safely to Unknown.
+            /// Verifies that a priority total matching a negative bounds is user.notice, as RFC 3164 4.3.3 says.
             /// </summary>
             [Fact]
-            public void WhenPriorityIsNegativeThenMapToUnknownEnums()
+            public void WhenPriorityIsNegativeThenItIsUserNotice()
             {
                 string input = "<-10>1 2026-05-27T22:14:15Z host app - - msg";
                 var result = _testedClass.Parse(input);
                 Assert.NotNull(result);
-                Assert.Equal(SyslogFacility.Unknown, result.Facility);
-                Assert.Equal(SyslogSeverity.Unknown, result.Severity);
+                Assert.Equal(SyslogFacility.User, result.Facility);
+                Assert.Equal(SyslogSeverity.Notice, result.Severity);
             }
 
             /// <summary>

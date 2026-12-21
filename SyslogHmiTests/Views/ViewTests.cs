@@ -22,7 +22,12 @@ public class ViewTests : DatabaseTest
     {
         public List<string> Messages { get; } = [];
         public override void Write(string message) { }
-        public override void WriteLine(string message) => Messages.Add(message);
+        public override void WriteLine(string message)
+        {
+            // The style of WPF itself looks for the menu of an item that is not in an open one, or that no longer exists. It is not ours, and does no harm
+            if (message.Contains("ContentAlignment; DataItem=null") && (message.Contains("target element is 'MenuItem'") || !message.Contains("target element is '"))) return;
+            Messages.Add(message);
+        }
     }
 
     [Fact]
@@ -127,6 +132,7 @@ public class ViewTests : DatabaseTest
             var node = editor.AddNode(item.Kind, 600, 100);
             if (node.IsFilter) node.FilterMenu.First(f => f.Name == "Severity").Command.Execute(null);
             if (node.IsFilter) node.FilterMenu.First(f => f.Name == "Message").Command.Execute(null);
+            if (node.IsFilter) node.FilterMenu.First(f => f.Name == "Date").Command.Execute(null);
             if (node.IsFile) node.FileFormat = FileFormat.Csv;
             if (node.IsStore) node.DatabaseKind = DatabaseKind.SqlServer;
             Pump();
@@ -144,16 +150,62 @@ public class ViewTests : DatabaseTest
         // As Apply does, without its question in a real window
         App.Settings.Current.Pipeline = editor.Build();
         App.Settings.Apply();
-        _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
-        Pump(() => main.TraceTabs.Count == 2);
+        var applied = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
+        Pump(() => applied.IsCompleted && main.TraceTabs.Count == 2);
         Assert.Contains(main.Pages, p => p.Tab == main.TraceTabs[1]); // Its own tab at the top
         main.SelectedPage = main.Pages.Single(p => p.Tab == main.TraceTabs[1]);
         Pump();
         without.AddRange(ControlsWithoutToolTip(window));
         App.Settings.Current.Pipeline = before;
         App.Settings.Apply();
-        _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
-        Pump(() => main.TraceTabs.Count == 1 && main.Messages.Count == 2);
+        applied = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
+        Pump(() => applied.IsCompleted && main.TraceTabs.Count == 1 && main.Messages.Count == 2);
+
+        // Copy with the right button, in the order of the list
+        main.ShowPage(PageKind.Traces);
+        Pump();
+        var traces = window.Traces.TraceGrid;
+        string copied = null;
+        window.Traces.Copy = text => copied = text;
+        MenuItem[] Menu()
+        {
+            window.Traces.GridMenu_Opened(traces.ContextMenu, null);
+            return traces.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+        }
+
+        void Click(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        traces.UnselectAll();
+        Assert.Equal([false, false, false], Menu().Take(3).Select(i => i.IsEnabled));
+        traces.SelectedItems.Add(main.Traces.Rows[1]);
+        traces.SelectedItems.Add(main.Traces.Rows[0]);
+        Assert.All(Menu(), i => Assert.NotNull(i.ToolTip));
+        Assert.Contains("2 traces", (string)Menu()[0].Header);
+        Click(Menu()[0]);
+        Assert.Equal(string.Join(Environment.NewLine, new[] { main.Traces.Rows[0], main.Traces.Rows[1] }.Select(r => r.Trace.Message)), copied);
+        Click(Menu()[2]);
+        Assert.Equal((3, traces.Columns.Count(c => c.Visibility == Visibility.Visible)), (copied.Split(Environment.NewLine).Length, copied.Split(Environment.NewLine)[0].Split('\t').Length));
+        Assert.Contains("Severity", copied);
+        traces.UnselectAll();
+        main.Traces.IsLive = true; // Choosing them paused the list
+
+        // A tab is dragged over the next ones, and back
+        var titles = main.Pages.Select(p => p.Title).ToArray();
+        var first = main.Pages[0];
+        Point Over(int tab, double part)
+        {
+            Pump();
+            var item = (ListBoxItem)window.Tabs.ItemContainerGenerator.ContainerFromIndex(tab);
+            return item.TranslatePoint(new Point(item.ActualWidth * part, item.ActualHeight / 2), window.Tabs);
+        }
+
+        window.DragTab(first, Over(1, 0.2));
+        Assert.Equal(0, main.Pages.IndexOf(first)); // Not yet past the middle
+        window.DragTab(first, Over(1, 0.8));
+        Assert.Equal((1, first), (main.Pages.IndexOf(first), main.SelectedPage));
+        window.DragTab(first, Over(0, 0.2));
+        Assert.Equal(titles, main.Pages.Select(p => p.Title));
+        var tabMenu = ((ListBoxItem)window.Tabs.ItemContainerGenerator.ContainerFromIndex(0)).ContextMenu!;
+        Assert.All(tabMenu.Items.OfType<MenuItem>(), i => Assert.NotNull(i.ToolTip));
 
         // The About window
         var about = window.ShowAbout(false);

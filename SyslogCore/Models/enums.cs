@@ -1,4 +1,4 @@
-﻿namespace SyslogHmi.Models
+namespace SyslogHmi.Models
 {
     public enum SyslogFacility
     {
@@ -38,7 +38,6 @@
         Warning = 4,
         Notice = 5,
         Info = 6,
-        Debug = 7,
-        Unknown = -1
+        Debug = 7
     }
 }

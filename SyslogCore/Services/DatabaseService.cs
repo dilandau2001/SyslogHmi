@@ -198,12 +198,14 @@ namespace SyslogHmi.Services
         private void Migrate()
         {
             var version = Convert.ToInt32(Scalar("PRAGMA user_version"));
-            if (version >= 2) return;
+            if (version >= 3) return;
 
             using var transaction = _connection.BeginTransaction();
             AddColumn("SyslogMessages", "Source", "TEXT NOT NULL DEFAULT ''");
             if (version < 1) MigrateFrom100();
-            Execute("PRAGMA user_version = 2");
+            // Syslog has no unknown severity: 1.0.1 stored -1 when the priority was not valid, and RFC 3164 says notice
+            Execute("UPDATE SyslogMessages SET Severity = 5, SeverityName = 'Notice' WHERE Severity = -1");
+            Execute("PRAGMA user_version = 3");
             transaction.Commit();
         }
 
@@ -541,11 +543,12 @@ namespace SyslogHmi.Services
                     command.CommandText = """
                         INSERT OR REPLACE INTO ColorRules
                         (Id, Name, MatchType, MatchValue, BackgroundColor, ForegroundColor, IsActive, Priority, IsBold, IsItalic)
-                        VALUES (@id, @name, '', '', @bgColor, @fgColor, @isActive, @priority, @bold, @italic)
+                        VALUES (@id, @name, @match, '', @bgColor, @fgColor, @isActive, @priority, @bold, @italic)
                         RETURNING Id
                         """;
                     command.Parameters.AddWithValue("@id", rule.Id > 0 ? rule.Id : DBNull.Value);
                     command.Parameters.AddWithValue("@name", rule.Name ?? "");
+                    command.Parameters.AddWithValue("@match", rule.Match.ToString());
                     command.Parameters.AddWithValue("@bgColor", rule.Format.BackgroundColor ?? "");
                     command.Parameters.AddWithValue("@fgColor", rule.Format.ForegroundColor ?? "");
                     command.Parameters.AddWithValue("@isActive", rule.IsActive ? 1 : 0);
@@ -631,7 +634,7 @@ namespace SyslogHmi.Services
 
             using var command = _connection.CreateCommand();
             command.CommandText = """
-                                                      SELECT Id, Name, BackgroundColor, ForegroundColor, IsActive, Priority, IsBold, IsItalic
+                                                      SELECT Id, Name, BackgroundColor, ForegroundColor, IsActive, Priority, IsBold, IsItalic, MatchType
                                                       FROM ColorRules
                                                       ORDER BY Priority ASC
 
@@ -644,6 +647,7 @@ namespace SyslogHmi.Services
                 {
                     Id = Convert.ToInt32(reader["Id"]),
                     Name = reader["Name"].ToString() ?? "",
+                    Match = reader["MatchType"].ToString() == nameof(ConditionMatch.Any) ? ConditionMatch.Any : ConditionMatch.All,
                     Format = new ColorFormat(
                         reader["BackgroundColor"].ToString() ?? "",
                         reader["ForegroundColor"].ToString() ?? "",
@@ -894,8 +898,13 @@ namespace SyslogHmi.Services
 
             // CommandTimeout only counts the time waiting for a lock: a heavy query has to be interrupted
             using var registration = limit.Token.Register(() => SQLitePCL.raw.sqlite3_interrupt(connection.Handle));
+
+            // SQLite forgets an interruption that comes before the query starts: the query itself asks from time to time
+            var handle = connection.Handle;
+            SQLitePCL.raw.sqlite3_progress_handler(handle, 10_000, _ => limit.IsCancellationRequested ? 1 : 0, null);
             try
             {
+                limit.Token.ThrowIfCancellationRequested();
                 using var command = connection.CreateCommand();
                 command.CommandText = statement;
                 using var reader = command.ExecuteReader();
@@ -921,6 +930,10 @@ namespace SyslogHmi.Services
             catch (SqliteException ex)
             {
                 throw new InvalidOperationException(ex.Message, ex);
+            }
+            finally
+            {
+                SQLitePCL.raw.sqlite3_progress_handler(handle, 0, null, null); // The connection may be used again
             }
         }
 

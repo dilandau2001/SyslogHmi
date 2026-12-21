@@ -10,7 +10,7 @@ namespace SyslogHmi.Services
     /// <summary>
     /// Runs a pipeline: opens the ports of its inputs and takes each trace through the boxes. Filters are decided on the
     /// thread of the network; files and other servers have their own threads, so a slow disk never stops the reception.
-    /// A trace that arrives twice at the same box, by two ways, goes into it once.
+    /// A trace that arrives twice at the same box, by two ways or from two Source boxes of the same database, goes into it once.
     /// </summary>
     public sealed class PipelineRunner : IDisposable
     {
@@ -23,6 +23,8 @@ namespace SyslogHmi.Services
             public Sink Sink;
             public long Count;
         }
+
+        private const int ReadPart = 50_000;
 
         [ThreadStatic] private static HashSet<int> _visited;
 
@@ -102,7 +104,7 @@ namespace SyslogHmi.Services
                     for (var i = 0; i < _boxes.Length; i++)
                     {
                         if (_boxes[i].Node.Kind != NodeKind.Input) continue;
-                        var input = i;
+                        var input = new[] { i };
                         var listener = new SyslogListener();
                         listener.MessageReceived += message => Push(input, message);
                         var options = _boxes[i].Node.Input;
@@ -135,7 +137,7 @@ namespace SyslogHmi.Services
         }
 
         /// <summary>Takes a trace through the pipeline as if it had arrived at an input.</summary>
-        public void Push(string inputId, SyslogMessage message) => Push(Array.FindIndex(_boxes, b => b.Node.Id == inputId), message);
+        public void Push(string inputId, SyslogMessage message) => Push([Array.FindIndex(_boxes, b => b.Node.Id == inputId)], message);
 
         /// <summary>
         /// Whether a stored trace would arrive at a box. It fills a tab with the traces of the database that would have
@@ -164,7 +166,7 @@ namespace SyslogHmi.Services
             switch (source.Kind)
             {
                 case DatabaseKind.Local:
-                    return local.GetLastMessages(source.Limit);
+                    return ReadNewest(local.GetMessagesBefore, source.Limit, cancellationToken);
                 case DatabaseKind.Csv:
                     // Read as an import into a database of its own, which is deleted after
                     var path = TraceDatabase.Existing(TraceDatabase.PathOf(source, filesFolder), true);
@@ -173,7 +175,7 @@ namespace SyslogHmi.Services
                     {
                         using var database = new DatabaseService(temporary);
                         database.Import(path, System.IO.Path.GetFileName(path), cancellationToken);
-                        return database.GetLastMessages(source.Limit);
+                        return ReadNewest(database.GetMessagesBefore, source.Limit, cancellationToken);
                     }
                     finally
                     {
@@ -182,13 +184,34 @@ namespace SyslogHmi.Services
                             try { System.IO.File.Delete(file); } catch (System.IO.IOException) { } // Windows deletes the temporary files later
                     }
                 default:
-                    using (var database = TraceDatabase.Open(source, filesFolder, true)) return database.Read(new TraceFilter(), source.Limit);
+                    using (var database = TraceDatabase.Open(source, filesFolder, true))
+                        return ReadNewest((id, count) => database.Read(new TraceFilter { BeforeId = id == long.MaxValue ? null : id }, count), source.Limit, cancellationToken);
             }
+        }
+
+        /// <summary>The newest traces, in parts: a long read can be cancelled, and no query takes too long.</summary>
+        /// <param name="before">The traces before an id, newest first.</param>
+        /// <param name="limit">0 is all of them.</param>
+        internal static List<SyslogMessage> ReadNewest(Func<long, int, List<SyslogMessage>> before, int limit, CancellationToken cancellationToken)
+        {
+            if (limit <= 0) limit = int.MaxValue;
+            var traces = new List<SyslogMessage>();
+            for (var id = long.MaxValue; traces.Count < limit;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var part = before(id, Math.Min(ReadPart, limit - traces.Count));
+                if (part == null || part.Count == 0 || part[^1].Id >= id) break;
+                traces.AddRange(part);
+                id = part[^1].Id;
+            }
+
+            return traces;
         }
 
         /// <summary>
         /// Runs an analysis: reads each Source and takes its traces through the boxes, oldest first, so the tabs show the
-        /// newest above. It returns when the files and databases have everything, or with the first problem of a box.
+        /// newest above. Source boxes of the same database are read once: a trace of two of them is the same trace.
+        /// It returns when the files and databases have everything, or with the first problem of a box.
         /// </summary>
         /// <param name="read">The traces of a Source box, newest first.</param>
         public string RunAnalysis(Func<PipelineNode, IReadOnlyList<SyslogMessage>> read, CancellationToken cancellationToken)
@@ -201,14 +224,15 @@ namespace SyslogHmi.Services
 
             try
             {
-                for (var i = 0; i < _boxes.Length; i++)
+                int Limit(int i) => _boxes[i].Node.Database.Limit is > 0 and var limit ? limit : int.MaxValue;
+                foreach (var group in Enumerable.Range(0, _boxes.Length).Where(i => _boxes[i].Node.Kind == NodeKind.Source).GroupBy(i => _boxes[i].Node.Database.Key))
                 {
-                    if (_boxes[i].Node.Kind != NodeKind.Source) continue;
-                    var traces = read(_boxes[i].Node);
+                    var sources = group.OrderByDescending(Limit).ToArray();
+                    var traces = read(_boxes[sources[0]].Node);
                     for (var t = traces.Count - 1; t >= 0; t--)
                     {
                         if ((t & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
-                        Push(i, traces[t]);
+                        Push(sources.Length == 1 ? sources : sources.Where(i => t < Limit(i)).ToArray(), traces[t]);
                     }
                 }
             }
@@ -220,14 +244,14 @@ namespace SyslogHmi.Services
             return Problem;
         }
 
-        private void Push(int input, SyslogMessage message)
+        private void Push(int[] inputs, SyslogMessage message)
         {
-            if (input < 0 || message == null) return;
+            if (inputs.Contains(-1) || message == null) return;
             Interlocked.Increment(ref _received);
             var visited = _visited ??= [];
             visited.Clear();
             var stored = false;
-            Walk(input);
+            foreach (var input in inputs) Walk(input);
 
             void Walk(int i)
             {
@@ -255,8 +279,8 @@ namespace SyslogHmi.Services
 
         private static bool Passes(Box box, SyslogMessage message) => box.Node.Kind switch
         {
-            NodeKind.Filter => box.Conditions.All(c => c.Evaluate(message)),
-            NodeKind.Discard => !box.Conditions.All(c => c.Evaluate(message)),
+            NodeKind.Filter => box.Node.Filter.Match.Test(box.Conditions, message),
+            NodeKind.Discard => !box.Node.Filter.Match.Test(box.Conditions, message),
             _ => true
         };
 

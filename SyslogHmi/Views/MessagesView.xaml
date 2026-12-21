@@ -193,7 +193,7 @@
                       AutoGenerateColumns="False" CanUserAddRows="False" 
                       Background="White"
                       GridLinesVisibility="All"
-                      SelectedItem="{Binding Traces.SelectedRow}"
+                      SelectedItem="{Binding Traces.SelectedRow}" PreviewMouseRightButtonDown="TraceGrid_PreviewMouseRightButtonDown"
                       HorizontalGridLinesBrush="#E8ECEF"
                       VerticalGridLinesBrush="#E8ECEF"
                       BorderThickness="0"
@@ -208,7 +208,7 @@
                       VirtualizingPanel.VirtualizationMode="Recycling">
 
                 <DataGrid.ContextMenu>
-                    <ContextMenu Opened="ColumnMenu_Opened"><MenuItem Header="Columns"/></ContextMenu>
+                    <ContextMenu Opened="GridMenu_Opened"><MenuItem Header="Columns"/></ContextMenu>
                 </DataGrid.ContextMenu>
 
                 <DataGrid.Resources>
@@ -290,21 +290,21 @@
                 <!-- Columns -->
                 <DataGrid.Columns>
 					<DataGridTextColumn x:Name="TimestampColumn"
-                                        Header="Time Stamp" ToolTipService.ToolTip="Date the device wrote in the trace, in your local time. Click to sort, drag to move, right-click the list to choose the columns"
+                                        Header="Time Stamp" ToolTipService.ToolTip="Date the device wrote in the trace, in your local time. Click to sort, drag to move, right-click the list to copy or to choose the columns"
                                         Binding="{Binding Trace.Timestamp, Converter={StaticResource UtcToLocal}}" SortMemberPath="Timestamp"
                                         IsReadOnly="True"
                                         Width="150"/>
-                    <DataGridTextColumn Header="Received" ToolTipService.ToolTip="Date the trace arrived here, in your local time. Click to sort, drag to move, right-click the list to choose the columns"
+                    <DataGridTextColumn Header="Received" ToolTipService.ToolTip="Date the trace arrived here, in your local time. Click to sort, drag to move, right-click the list to copy or to choose the columns"
                                         Binding="{Binding Trace.ReceivedTime, Converter={StaticResource UtcToLocal}}" SortMemberPath="ReceivedTime"
                                         IsReadOnly="True"
                                         Width="150"/>
-                    <DataGridTextColumn Header="Hostname" ToolTipService.ToolTip="Computer or device that sent the trace. Click to sort, drag to move, right-click the list to choose the columns" Binding="{Binding Trace.Hostname}" SortMemberPath="Hostname" Width="110" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="App" ToolTipService.ToolTip="Program that wrote the trace. Click to sort, drag to move, right-click the list to choose the columns" Binding="{Binding Trace.AppName}" SortMemberPath="AppName" Width="100" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="PID" ToolTipService.ToolTip="Number of the process. Click to sort, drag to move, right-click the list to choose the columns" Binding="{Binding Trace.ProcessId}" SortMemberPath="ProcessId" Width="60" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="Severity" ToolTipService.ToolTip="Importance, from Emergency (0) to Debug (7). Click to sort, drag to move, right-click the list to choose the columns" Binding="{Binding Trace.SeverityName}" SortMemberPath="Severity" Width="85" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="Facility" ToolTipService.ToolTip="Type of program, as the device says. Click to sort, drag to move, right-click the list to choose the columns" Binding="{Binding Trace.FacilityName}" SortMemberPath="Facility" Width="95" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="Source" Binding="{Binding Trace.Source}" SortMemberPath="Source" Width="100" IsReadOnly="True" Visibility="Collapsed" ToolTipService.ToolTip="CSV file the trace was imported from; empty if it was received. Click to sort, drag to move, right-click the list to choose the columns"/>
-					<DataGridTextColumn Header="Message" ToolTipService.ToolTip="Text of the trace. Click to sort, drag to move, right-click the list to choose the columns"
+                    <DataGridTextColumn Header="Hostname" ToolTipService.ToolTip="Computer or device that sent the trace. Click to sort, drag to move, right-click the list to copy or to choose the columns" Binding="{Binding Trace.Hostname}" SortMemberPath="Hostname" Width="110" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="App" ToolTipService.ToolTip="Program that wrote the trace. Click to sort, drag to move, right-click the list to copy or to choose the columns" Binding="{Binding Trace.AppName}" SortMemberPath="AppName" Width="100" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="PID" ToolTipService.ToolTip="Number of the process. Click to sort, drag to move, right-click the list to copy or to choose the columns" Binding="{Binding Trace.ProcessId}" SortMemberPath="ProcessId" Width="60" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Severity" ToolTipService.ToolTip="Importance, from Emergency (0) to Debug (7). Click to sort, drag to move, right-click the list to copy or to choose the columns" Binding="{Binding Trace.SeverityName}" SortMemberPath="Severity" Width="85" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Facility" ToolTipService.ToolTip="Type of program, as the device says. Click to sort, drag to move, right-click the list to copy or to choose the columns" Binding="{Binding Trace.FacilityName}" SortMemberPath="Facility" Width="95" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Source" Binding="{Binding Trace.Source}" SortMemberPath="Source" Width="100" IsReadOnly="True" Visibility="Collapsed" ToolTipService.ToolTip="CSV file the trace was imported from; empty if it was received. Click to sort, drag to move, right-click the list to copy or to choose the columns"/>
+					<DataGridTextColumn Header="Message" ToolTipService.ToolTip="Text of the trace. Click to sort, drag to move, right-click the list to copy or to choose the columns"
                                         IsReadOnly="True"
                                         Binding="{Binding Trace.Message, Converter={StaticResource SingleLine}}" SortMemberPath="Message"
                                         Width="*">

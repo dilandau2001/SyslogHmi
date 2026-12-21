@@ -47,17 +47,12 @@ namespace SyslogHmi.Services
                 return null;
 
             // PRI validation is tolerant:
-            // invalid PRI values do not reject the message,
-            // but Facility/Severity become Unknown/default.
-            bool isValidPri = pri >= 0 && pri <= 191;
+            // invalid PRI values do not reject the message: it gets the priority
+            // RFC 3164 (4.3.3) gives to a message without one, 13 (user.notice).
+            if (pri is < 0 or > 191) pri = 13;
 
-            int facilityValue = isValidPri
-                ? (pri >> 3) & 0x1F
-                : -1;
-
-            int severityValue = isValidPri
-                ? pri & 0x07
-                : -1;
+            int facilityValue = (pri >> 3) & 0x1F;
+            int severityValue = pri & 0x07;
 
             var message = new SyslogMessage
             {

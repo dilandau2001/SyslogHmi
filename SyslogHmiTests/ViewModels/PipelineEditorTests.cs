@@ -142,7 +142,7 @@ public class PipelineEditorTests : DatabaseTest
         await Wait.Until(() => Directory.Exists(file.FileFolder) && Directory.GetFiles(file.FileFolder).Length == 1, "the file is written");
         await Wait.Until(() => Shared(Directory.GetFiles(file.FileFolder)[0]).Contains("<11>Oct 11 22:14:15 h app: new error"), "with the error");
         await editor.RefreshCountsAsync();
-        Assert.Equal("3 traces", input.CountText);
+        Assert.Equal("3 received", input.CountText);
         Assert.Equal("1 traces", Find(editor, NodeKind.StoreInFile).CountText);
 
         // Each tab with its own filters, export and search

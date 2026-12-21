@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:SyslogHmi.ViewModels"
+             xmlns:views="clr-namespace:SyslogHmi.Views"
              x:Name="Root" Background="{StaticResource Page}" Focusable="True" PreviewKeyDown="Root_PreviewKeyDown">
     <UserControl.Resources>
         <Style x:Key="Pin" TargetType="Ellipse">
@@ -162,6 +163,9 @@
 
                         <StackPanel Style="{StaticResource Section}" Visibility="{Binding IsFilter, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding FilterHint, Mode=OneWay}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+                            <TextBlock Text="Conditions needed" Style="{StaticResource Label}"/>
+                            <ComboBox ItemsSource="{x:Static vm:RuleFilterViewModel.Matches}" DisplayMemberPath="Name" SelectedValuePath="Value" SelectedValue="{Binding FilterMatch}" Style="{StaticResource Choice}" Margin="0,0,0,10"
+                                      AutomationProperties.Name="Conditions needed" ToolTip="All: a trace has to meet every condition. Any: one of them is enough, for example one text or another"/>
                             <ItemsControl ItemsSource="{Binding Filters}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -184,6 +188,7 @@
                                                         <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="{Binding Field.Name, Mode=OneWay}" ToolTip="{Binding Field.Hint, Mode=OneWay}"/>
                                                     </DockPanel>
                                                 </StackPanel>
+                                                <views:DateRangeEditor Visibility="{Binding IsDate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"/>
                                                 <TextBlock Text="{Binding FixedText, Mode=OneWay}" Visibility="{Binding IsFixed, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>
@@ -193,7 +198,7 @@
                             <Border HorizontalAlignment="Left" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Background="{StaticResource Surface}">
                                 <Menu Background="Transparent">
                                     <MenuItem Header="+ Add condition" Padding="12,6" FontWeight="SemiBold" Foreground="{StaticResource Ink}" ItemsSource="{Binding FilterMenu}"
-                                              ToolTip="Adds a condition on severity, facility, hostname, application, message... The same ones as the color rules">
+                                              ToolTip="Adds a condition on severity, facility, hostname, application, message, date... The same ones as the color rules">
                                         <MenuItem.ItemContainerStyle>
                                             <Style TargetType="MenuItem">
                                                 <Setter Property="Header" Value="{Binding Name}"/>
@@ -211,7 +216,7 @@
 
                         <StackPanel Style="{StaticResource Section}" Visibility="{Binding IsTab, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10" Text="A tab of its own at the top of the window, with these traces. Its name is the name of the box."/>
-                            <TextBlock Text="Traces in the list (1,000 to 2,000,000)" Style="{StaticResource Label}"/>
+                            <TextBlock Text="{Binding TabKeepLabel, Mode=OneWay}" Style="{StaticResource Label}"/>
                             <TextBox Text="{Binding TabKeep, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Margin="0,0,0,12" AutomationProperties.Name="Traces in the list" ToolTip="Each 100,000 use about 40 MB of memory. The older ones leave the list, not the database"/>
                             <StackPanel Visibility="{Binding IsLive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="Traces a service keeps for the windows that connect to it" Style="{StaticResource Label}"/>
@@ -255,8 +260,8 @@
                             </StackPanel>
                             <TextBlock Text="{Binding TestStatus}" Style="{StaticResource Hint}" Margin="0,0,0,12" Visibility="{Binding TestStatus, Converter={StaticResource HasValue}}"/>
                             <StackPanel Visibility="{Binding IsSource, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Traces to read, the newest ones" Style="{StaticResource Label}"/>
-                                <TextBox Text="{Binding DatabaseLimit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Margin="0,0,0,12" AutomationProperties.Name="Traces to read" ToolTip="From 1 to 2,000,000. Each 100,000 use about 40 MB of memory while it runs"/>
+                                <TextBlock Text="Traces to read, the newest ones (0: all)" Style="{StaticResource Label}"/>
+                                <TextBox Text="{Binding DatabaseLimit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Margin="0,0,0,12" AutomationProperties.Name="Traces to read" ToolTip="0 reads them all. Each 100,000 use about 40 MB of memory, so a very large database may not fit"/>
                             </StackPanel>
 
                             <!-- How long the traces stay -->

@@ -1,6 +1,30 @@
 # Changelog
 
-## 1.0.1 - Unreleased
+## 1.0.2 - Unreleased
+
+### Added
+
+- **All or any** in the filters of the pipeline and in the color rules: a trace has to meet every condition (and), or one of them is enough (or), for example one text or another.
+- **Date** and **Received** in those filters: from one minute to another, or without one of the two limits.
+- **Copy** with the right button in the list: the message, the original text, or the visible columns with their names, of all the chosen traces.
+- **Order of the tabs**: drag them, or right-click one and choose **Move left** or **Move right**. Each mode remembers its own.
+- In the analysis, **Traces to read** of a Source and **Traces in the list** of a tab accept 0, which is all of them. If a tab shows fewer traces than it got, the result says it.
+
+### Changed
+
+- The boxes of the pipeline show what there is from the start: a tab, the traces in its list; the local database, the stored ones. The inputs and filters still count from the moment the reception starts. **Clear list** leaves its tab at 0 and does not change the number of the database.
+- In Settings, **Save** and **Discard changes** are only enabled when something has changed.
+
+### Removed
+
+- The **Unknown** severity, which syslog does not have. A message with a priority that is not valid is now User and Notice, as RFC 3164 says, and an imported trace without severity is Notice. The ones already stored as Unknown change to Notice when the database is opened.
+
+### Fixed
+
+- In the analysis, a trace was twice in a tab when two Source boxes read the same database, for example to look for one text or another.
+- A SQL query cancelled just as it started went on for ever, using a processor until the application was closed.
+
+## 1.0.1 - 2026-12-20
 
 The application is now called **DilanSyslogHmi**. Traces, rules and settings of 1.0.0 are kept.
 

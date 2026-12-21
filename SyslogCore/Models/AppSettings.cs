@@ -35,6 +35,9 @@ namespace SyslogHmi.Models
         /// <summary>Columns of each message grid, by the name of the grid.</summary>
         public Dictionary<string, List<ColumnSettings>> Columns { get; set; } = [];
 
+        /// <summary>Order of the tabs at the top, for each mode: the id of a box, or the name of a page.</summary>
+        public Dictionary<string, List<string>> TabOrder { get; set; } = [];
+
         public AiSettings Ai { get; set; } = new();
         public WebSettings Web { get; set; } = new();
         public ConnectionSettings Connection { get; set; } = new();
