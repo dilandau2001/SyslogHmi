@@ -18,6 +18,7 @@ jobs:
         configuration: [Release] # Solo Release para producción
 
     runs-on: windows-latest  
+    timeout-minutes: 20 # Lo normal son 3 minutos
 
     env:
       Solution_Name: SyslogHmi.sln                              
@@ -44,8 +45,9 @@ jobs:
       run: dotnet build ${{ env.Solution_Name }} --configuration ${{ matrix.configuration }} --no-restore
 
     # 3. Ejecuta los tests usando lo que ya se compiló en el paso anterior (--no-build)
+    #    Si uno se queda parado 3 minutos, termina y dice cuál es
     - name: Execute unit tests
-      run: dotnet test ${{ env.Test_Project_Path }} --configuration ${{ matrix.configuration }} --no-build
+      run: dotnet test ${{ env.Test_Project_Path }} --configuration ${{ matrix.configuration }} --no-build --blame-hang --blame-hang-timeout 3m --blame-hang-dump-type none
 
     # 4. Publica la aplicación limpia usando la compilación previa (--no-build)
     - name: Publish Application

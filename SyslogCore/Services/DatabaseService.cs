@@ -898,8 +898,13 @@ namespace SyslogHmi.Services
 
             // CommandTimeout only counts the time waiting for a lock: a heavy query has to be interrupted
             using var registration = limit.Token.Register(() => SQLitePCL.raw.sqlite3_interrupt(connection.Handle));
+
+            // SQLite forgets an interruption that comes before the query starts: the query itself asks from time to time
+            var handle = connection.Handle;
+            SQLitePCL.raw.sqlite3_progress_handler(handle, 10_000, _ => limit.IsCancellationRequested ? 1 : 0, null);
             try
             {
+                limit.Token.ThrowIfCancellationRequested();
                 using var command = connection.CreateCommand();
                 command.CommandText = statement;
                 using var reader = command.ExecuteReader();
@@ -925,6 +930,10 @@ namespace SyslogHmi.Services
             catch (SqliteException ex)
             {
                 throw new InvalidOperationException(ex.Message, ex);
+            }
+            finally
+            {
+                SQLitePCL.raw.sqlite3_progress_handler(handle, 0, null, null); // The connection may be used again
             }
         }
 

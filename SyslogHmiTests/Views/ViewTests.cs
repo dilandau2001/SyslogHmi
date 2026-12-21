@@ -24,8 +24,8 @@ public class ViewTests : DatabaseTest
         public override void Write(string message) { }
         public override void WriteLine(string message)
         {
-            // The style of WPF itself looks for the menu of an item that is not in an open one. It is not ours, and does no harm
-            if (message.Contains("target element is 'MenuItem'") && message.Contains("ContentAlignment; DataItem=null")) return;
+            // The style of WPF itself looks for the menu of an item that is not in an open one, or that no longer exists. It is not ours, and does no harm
+            if (message.Contains("ContentAlignment; DataItem=null") && (message.Contains("target element is 'MenuItem'") || !message.Contains("target element is '"))) return;
             Messages.Add(message);
         }
     }
@@ -150,16 +150,16 @@ public class ViewTests : DatabaseTest
         // As Apply does, without its question in a real window
         App.Settings.Current.Pipeline = editor.Build();
         App.Settings.Apply();
-        _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
-        Pump(() => main.TraceTabs.Count == 2);
+        var applied = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
+        Pump(() => applied.IsCompleted && main.TraceTabs.Count == 2);
         Assert.Contains(main.Pages, p => p.Tab == main.TraceTabs[1]); // Its own tab at the top
         main.SelectedPage = main.Pages.Single(p => p.Tab == main.TraceTabs[1]);
         Pump();
         without.AddRange(ControlsWithoutToolTip(window));
         App.Settings.Current.Pipeline = before;
         App.Settings.Apply();
-        _ = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
-        Pump(() => main.TraceTabs.Count == 1 && main.Messages.Count == 2);
+        applied = (Task)typeof(MainViewModel).GetMethod("PipelineAppliedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(main, null);
+        Pump(() => applied.IsCompleted && main.TraceTabs.Count == 1 && main.Messages.Count == 2);
 
         // Copy with the right button, in the order of the list
         main.ShowPage(PageKind.Traces);

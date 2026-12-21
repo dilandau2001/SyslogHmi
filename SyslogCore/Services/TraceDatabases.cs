@@ -328,6 +328,7 @@ namespace SyslogHmi.Services
             using var registration = cancellationToken.Register(command.Cancel);
             try
             {
+                cancellationToken.ThrowIfCancellationRequested(); // Cancelling a command that has not started does nothing
                 using var reader = command.ExecuteReader();
                 var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToList();
                 var rows = new List<object[]>();

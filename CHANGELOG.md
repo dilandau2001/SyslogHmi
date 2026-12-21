@@ -22,6 +22,7 @@
 ### Fixed
 
 - In the analysis, a trace was twice in a tab when two Source boxes read the same database, for example to look for one text or another.
+- A SQL query cancelled just as it started went on for ever, using a processor until the application was closed.
 
 ## 1.0.1 - 2026-12-20
 
