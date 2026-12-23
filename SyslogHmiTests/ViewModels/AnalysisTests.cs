@@ -19,6 +19,7 @@ public class AnalysisTests : DatabaseTest
     [Fact]
     public async Task AnalysisReadsSourcesAndFillsResultsFilesAndDatabases()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk([Trace("stored info"), Trace("stored error", SyslogSeverity.Error), Trace("stored debug", SyslogSeverity.Debug)]);
         var main = Main();
         await main.InitializeAsync();
@@ -106,6 +107,7 @@ public class AnalysisTests : DatabaseTest
     [Fact]
     public async Task AnAnalysisThatCannotRunSaysWhy()
     {
+        await WindowContext.Enter();
         var main = Main();
         var editor = main.AnalysisPipelineViewModel;
         var source = editor.Nodes.Single(n => n.IsSource);

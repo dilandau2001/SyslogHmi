@@ -150,6 +150,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     [Fact]
     public async Task WrongPasswordIsSentOnlyOnce()
     {
+        await WindowContext.Enter();
         using var client = Client("wrong");
         for (var i = 0; i < 20; i++) Assert.Equal(ServiceProblem.Password, Assert.Throws<ServiceException>(() => client.GetStatus()).Problem);
         using var good = Client(); // The limit of attempts was not reached
@@ -164,6 +165,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     [Fact]
     public async Task WindowShowsTheServiceAndGoesBack()
     {
+        await WindowContext.Enter();
         _settings.Current.Ports(TestEnvironment.FreePort(), TestEnvironment.FreePort());
         _settings.Current.StartListeningOnLaunch = true;
         var main = Main();
@@ -201,8 +203,13 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
         await ((AsyncRelayCommand)editor.ApplyCommand).ExecuteAsync(null);
         Assert.Contains("400 days", _dialogs.Questions[^1]);
         Assert.Equal((400, 0), (_serviceSettings.Current.Limits().KeepDays, _settings.Current.Limits().KeepDays));
+        await Wait.Until(() => main.LocalDatabase.CleanNowCommand.CanExecute(null), "the command is free");
         main.LocalDatabase.CleanNowCommand.Execute(null);
-        await Wait.Until(() => main.LocalDatabase.Summary.Contains("Last cleaning"), "it cleans: " + main.LocalDatabase.Summary);
+        await Wait.Until(() =>
+        {
+            main.LocalDatabase.RefreshCommand.Execute(null); // It asks once by itself, and a slow service may not have ended
+            return main.LocalDatabase.Summary.Contains("Last cleaning");
+        }, "it cleans");
 
         // Live
         var reception = _service.Services.GetRequiredService<Reception>();
@@ -247,6 +254,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     [Fact]
     public async Task LostConnectionIsToldAndComesBack()
     {
+        await WindowContext.Enter();
         var main = Main();
         await ConnectAsync(main);
         main.Shutdown();
@@ -284,6 +292,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     [Fact]
     public async Task CertificateIsAcceptedOnceAndItsChangeIsTold()
     {
+        await WindowContext.Enter();
         await StopServiceAsync();
         _serviceSettings.Current.Web.Remote = true;
         await StartServiceAsync();
@@ -326,6 +335,7 @@ public class ConnectionTests : DatabaseTest, IAsyncLifetime
     [Fact]
     public async Task TheWindowEditsThePipelineOfTheService()
     {
+        await WindowContext.Enter();
         var main = Main();
         await ConnectAsync(main);
         var editor = main.PipelineViewModel;

@@ -96,6 +96,7 @@ public class TraceListTests : DatabaseTest
     [Fact]
     public async Task SortingPausesAndLiveRemovesTheOrder()
     {
+        await WindowContext.Enter();
         _list.Add(Numbers(0, 12));
         _list.SelectedRow = _list.Rows[0];
         var asked = false;
@@ -106,8 +107,10 @@ public class TraceListTests : DatabaseTest
 
         _list.Add(Numbers(12, 1));
         Assert.Equal((1, 12), (_list.NewCount, _list.Visible.Count));
+        asked = false;
         _list.ShowNewCommand.Execute(null);
-        await Wait.Until(() => _list.Visible.Count == 13, "the new one goes to its place");
+        await Wait.Until(() => asked, "the new one goes to its place");
+        Assert.Equal(13, _list.Visible.Count);
         Assert.Equal("12", _list.Visible[4].Message);
 
         await _list.SortAsync("Severity", true);
@@ -138,6 +141,7 @@ public class TraceListTests : DatabaseTest
     [Fact]
     public async Task OlderTracesGoToTheEnd()
     {
+        await WindowContext.Enter();
         _list.ReplaceAll(Numbers(100, 10));
         _list.SelectedRow = _list.Rows[2];
         _list.AddOlder(Numbers(50, 50), false);
@@ -146,8 +150,11 @@ public class TraceListTests : DatabaseTest
 
         await _list.SortAsync("Message", false);
         _max = 111;
+        var sorted = false;
+        _list.SelectedMoved += (_, _) => sorted = true; // The last thing it does
         _list.AddOlder([Trace("00"), Trace("there is no room")], true);
-        await Wait.Until(() => _list.Visible.Count == 111, "it is sorted with the others");
+        await Wait.Until(() => sorted, "it is sorted with the others");
+        Assert.Equal(111, _list.Visible.Count);
         Assert.Equal("00", _list.Visible[1].Message);
         _list.Clear();
         Assert.Equal((0, true, null), (_list.Rows.Count, _list.IsLive, _list.Selected));
