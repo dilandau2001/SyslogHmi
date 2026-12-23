@@ -99,14 +99,30 @@ namespace SyslogHmi.Services
         }
 
         /// <summary>Other traces, oldest first, from number 1. For a tab that has to start again, after an import.</summary>
-        public void Reset(IEnumerable<SyslogMessage> oldestFirst)
+        public void Reset(IEnumerable<SyslogMessage> oldestFirst) => Reset(oldestFirst, long.MaxValue);
+
+        /// <summary>
+        /// The same, with what was read from the database while traces kept arriving: the received ones that were not
+        /// stored yet when it was read stay, after the others.
+        /// </summary>
+        /// <param name="lastId">The newest trace there was in the database.</param>
+        public void Reset(IEnumerable<SyslogMessage> oldestFirst, long lastId)
         {
             lock (_lock)
             {
+                var waiting = new List<SyslogMessage>();
+                for (var number = _last - _count + 1; number <= _last && lastId < long.MaxValue; number++)
+                {
+                    // The id is 0 until it is stored. The ones with a source are imported: they are never waiting
+                    var message = _ring[number % _ring.Length];
+                    if ((message.Id == 0 || message.Id > lastId) && string.IsNullOrEmpty(message.Source)) waiting.Add(message);
+                }
+
                 Array.Clear(_ring);
                 (_last, _count) = (0, 0);
                 Epoch = Guid.NewGuid().ToString("N");
                 foreach (var message in oldestFirst) Put(message);
+                foreach (var message in waiting) Put(message);
             }
         }
     }

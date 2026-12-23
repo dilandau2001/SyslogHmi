@@ -147,8 +147,8 @@ public sealed class Reception(SettingsService settings, DatabaseService database
     {
         try
         {
-            var stored = database.GetLastMessages(tab.Capacity).Where(m => runner.Reaches(m, tab.NodeId)).Reverse().ToList();
-            tab.Reset(stored);
+            var stored = database.GetLastMessages(tab.Capacity);
+            tab.Reset(stored.Where(m => runner.Reaches(m, tab.NodeId)).Reverse().ToList(), stored.Count > 0 ? stored[0].Id : 0);
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
         {

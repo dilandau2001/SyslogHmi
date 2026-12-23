@@ -91,11 +91,71 @@ internal sealed class FakeDialogs : IDialogService
     }
 }
 
+/// <summary>
+/// Runs what follows one piece at a time, as the thread of the window does. Without it, a view model goes on in
+/// several threads at once: a test sees the text of a command that has not ended, and the next one is ignored.
+/// </summary>
+internal sealed class WindowContext : SynchronizationContext, System.Runtime.CompilerServices.INotifyCompletion
+{
+    private readonly Queue<(SendOrPostCallback Work, object State)> _waiting = [];
+    private bool _busy;
+
+    /// <summary>The first line of a test of a view model: await WindowContext.Enter();</summary>
+    public static WindowContext Enter() => new();
+
+    public WindowContext GetAwaiter() => this;
+    public bool IsCompleted => false;
+    public void OnCompleted(Action continuation) => Post(_ => continuation(), null);
+    public void GetResult() { }
+    public override SynchronizationContext CreateCopy() => this;
+
+    public override void Post(SendOrPostCallback d, object state)
+    {
+        lock (_waiting)
+        {
+            _waiting.Enqueue((d, state));
+            if (_busy) return;
+            _busy = true;
+        }
+
+        ThreadPool.UnsafeQueueUserWorkItem(_ => Run(), null);
+    }
+
+    private void Run()
+    {
+        var before = Current;
+        SetSynchronizationContext(this);
+        try
+        {
+            while (true)
+            {
+                (SendOrPostCallback Work, object State) next;
+                lock (_waiting)
+                {
+                    if (!_waiting.TryDequeue(out next))
+                    {
+                        _busy = false;
+                        return;
+                    }
+                }
+
+                next.Work(next.State);
+            }
+        }
+        finally
+        {
+            SetSynchronizationContext(before);
+        }
+    }
+}
+
 internal static class Wait
 {
     public static async Task Until(Func<bool> condition, string what)
     {
-        for (var i = 0; i < 500; i++)
+        // Long: the computers of GitHub can be very slow. Only what fails waits for it all
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(30))
         {
             if (condition()) return;
             await Task.Delay(20);

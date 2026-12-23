@@ -231,6 +231,24 @@ public class PipelineTests : DatabaseTest
         Assert.Equal(["c"], tab.ReadAfter(2, 10, out _).Select(m => m.Message));
     }
 
+    /// <summary>A trace that arrives while a tab is filled from the database, before it is stored, was lost.</summary>
+    [Fact]
+    public void FillingATabKeepsWhatIsNotStoredYet()
+    {
+        SyslogMessage At(long id, string text, string source = "")
+        {
+            var trace = Trace(text);
+            (trace.Id, trace.Source) = (id, source);
+            return trace;
+        }
+
+        var tab = new TabOutput("t", "T", 10);
+        tab.AddRange([At(7, "stored"), At(8, "deleted"), At(12, "imported and deleted", "a.csv"), At(11, "stored after reading"), At(0, "waiting")]);
+        tab.Reset([At(7, "stored"), At(10, "new import", "b.csv")], 10);
+        Assert.Equal(["waiting", "stored after reading", "new import", "stored"], tab.ReadAfter(0, 10, out var last).Select(m => m.Message));
+        Assert.Equal(4, last);
+    }
+
     [Fact]
     public async Task TwoInputsWithTheirOwnPortsAndTabs()
     {

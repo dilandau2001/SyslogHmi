@@ -37,6 +37,7 @@ public class ServiceAndImportTests : DatabaseTest
     [Fact]
     public async Task InstallsUpdatesAndRemovesTheService()
     {
+        await WindowContext.Enter();
         _settings.Current.StartListeningOnLaunch = true;
         _settings.Current.Pipeline = Pipeline.Simple(TestEnvironment.FreePort(), 514, true, new StorageSettings { KeepDays = 9, ArchiveFolder = @"C:\Mine" });
         var main = Main();
@@ -46,9 +47,8 @@ public class ServiceAndImportTests : DatabaseTest
 
         async Task Expect(string status)
         {
-            await Wait.Until(() => view.InstallCommand.CanExecute(null), "the last one ends"); // The text comes a moment before
             view.InstallCommand.Execute(null);
-            await Wait.Until(() => view.Status.Contains(status), status + " / " + view.Status);
+            await Wait.Until(() => view.Status.Contains(status) && view.InstallCommand.CanExecute(null), status + " / " + view.Status); // The text comes a moment before the end
         }
 
         await Expect("Write a password");
@@ -83,7 +83,7 @@ public class ServiceAndImportTests : DatabaseTest
         view.OpenPageCommand.Execute(null);
         Assert.Equal("https://localhost:9000/", _service.Opened);
         view.InstallCommand.Execute(null);
-        await Wait.Until(() => _service.Requests.Count == 3, "the update is asked for");
+        await Wait.Until(() => _service.Requests.Count == 3 && view.InstallCommand.CanExecute(null), "the update is asked for");
         Assert.Equal("", _service.Requests[^1].Settings.Web.PasswordHash); // Empty: keeps the one it has
 
         view.UninstallCommand.Execute(null);
@@ -109,6 +109,7 @@ public class ServiceAndImportTests : DatabaseTest
     [Fact]
     public async Task ImportsAFileAndDeletesItsTraces()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk([Trace("received")]);
         var main = Main();
         _dialogs.Import = TestEnvironment.NewPath(".csv");

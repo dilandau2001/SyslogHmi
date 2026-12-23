@@ -169,6 +169,7 @@ public class FiltersAndTabsTests : DatabaseTest
     [Fact]
     public async Task TheBoxesCountWhatIsLoadedAndStored()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk(Enumerable.Range(0, 5).Select(i => Trace("stored " + i)));
         var main = Main();
         var editor = main.PipelineViewModel;
@@ -202,6 +203,7 @@ public class FiltersAndTabsTests : DatabaseTest
     [Fact]
     public async Task ASourceWithZeroReadsEverything()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk(Enumerable.Range(0, 120_500).Select(i => Trace(i.ToString())).ToList());
         var main = Main();
         var editor = main.AnalysisPipelineViewModel;

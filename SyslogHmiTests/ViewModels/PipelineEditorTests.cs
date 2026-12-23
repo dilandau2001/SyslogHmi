@@ -48,6 +48,7 @@ public class PipelineEditorTests : DatabaseTest
     [Fact]
     public async Task ABranchOfErrorsInItsOwnTabAndFile()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk([Trace("stored info"), Trace("stored debug", SyslogSeverity.Debug), Trace("stored error", SyslogSeverity.Error)]);
         var main = Main();
         await main.InitializeAsync();
@@ -179,6 +180,7 @@ public class PipelineEditorTests : DatabaseTest
     [Fact]
     public async Task APipelineIsSavedAndOpened()
     {
+        await WindowContext.Enter();
         var main = Main();
         await main.InitializeAsync();
         var editor = main.PipelineViewModel;
@@ -228,6 +230,7 @@ public class PipelineEditorTests : DatabaseTest
     [Fact]
     public async Task APipelineThatCannotOpenItsPortsSaysWhy()
     {
+        await WindowContext.Enter();
         var main = Main();
         await main.InitializeAsync();
         using var taken = new UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, _settings.Current.Udp()));

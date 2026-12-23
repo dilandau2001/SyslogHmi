@@ -23,6 +23,7 @@ public class SqlAnalysisViewModelTests : DatabaseTest
     [Fact]
     public async Task TracesAreFilteredAndOnlyTheVisibleOnesExported()
     {
+        await WindowContext.Enter();
         await _sql.ExecuteQueryAsync();
         Assert.Equal(2, _sql.Messages.Count);
         _sql.FilterViewModel.HostnameFilter = "b";
@@ -39,6 +40,7 @@ public class SqlAnalysisViewModelTests : DatabaseTest
     [Fact]
     public async Task OtherResultsAreATable()
     {
+        await WindowContext.Enter();
         _sql.QueryText = "SELECT Hostname AS X, Hostname AS X, COUNT(*) FROM SyslogMessages GROUP BY Hostname";
         await _sql.ExecuteQueryAsync();
 
@@ -59,6 +61,7 @@ public class SqlAnalysisViewModelTests : DatabaseTest
     [Fact]
     public async Task ErrorsAndCancellationAreShown()
     {
+        await WindowContext.Enter();
         _sql.QueryText = "DROP TABLE SyslogMessages";
         await _sql.ExecuteQueryAsync();
         Assert.StartsWith("Error:", _sql.StatusMessage);
@@ -76,6 +79,7 @@ public class SqlAnalysisViewModelTests : DatabaseTest
     [Fact]
     public async Task AQueryCancelledAsItStartsAlsoStops()
     {
+        await WindowContext.Enter();
         const string endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n";
         _sql.QueryText = endless;
         var running = _sql.ExecuteQueryAsync();
@@ -99,6 +103,7 @@ public class SqlAnalysisViewModelTests : DatabaseTest
     [Fact]
     public async Task EveryExampleRuns()
     {
+        await WindowContext.Enter();
         foreach (var (_, sql) in SqlAnalysisViewModel.ExampleQueries)
         {
             _sql.UseExampleCommand.Execute(sql);
@@ -121,6 +126,7 @@ public class ChatViewModelTests : DatabaseTest
     [Fact]
     public async Task ShowsTheToolsAndTheAnswer()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk([Trace()]);
         var chat = Chat(new FakeModel(FakeModel.Call("query_traces", """{"sql":"SELECT COUNT(*) FROM SyslogMessages"}"""), FakeModel.Say("One")));
         string opened = null;
@@ -141,6 +147,7 @@ public class ChatViewModelTests : DatabaseTest
     [Fact]
     public async Task FailureKeepsTheQuestion()
     {
+        await WindowContext.Enter();
         var chat = Chat(new FakeModel(FakeModel.Say("x")) { Failure = new ModelException("server down") });
         chat.Question = "hello";
         await chat.SendAsync();
@@ -208,6 +215,7 @@ public class SettingsViewModelTests : DatabaseTest
     [Fact]
     public async Task RetentionAsksFirst()
     {
+        await WindowContext.Enter();
         var main = new MainViewModel(_settings, Database, _dialogs, new FakeService());
         var editor = main.PipelineViewModel;
         editor.SelectedNode = editor.Nodes.Single(n => n.IsStore);
@@ -243,6 +251,7 @@ public class SettingsViewModelTests : DatabaseTest
     [Fact]
     public async Task DeletingEverythingAsksFirst()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk([Trace()]);
         var local = new StorageViewModel(_settings, Database, _dialogs, new RetentionService(Database));
         local.DeleteAllCommand.Execute(null);
@@ -257,6 +266,7 @@ public class SettingsViewModelTests : DatabaseTest
     [Fact]
     public async Task TestConnectionSaysWhenNobodyAnswers()
     {
+        await WindowContext.Enter();
         using var taken = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         taken.Bind(new IPEndPoint(IPAddress.Loopback, 0)); // Bound but not listening: nobody else can answer there
         _view.BaseUrl = $"http://127.0.0.1:{((IPEndPoint)taken.LocalEndPoint!).Port}";
@@ -294,6 +304,7 @@ public class MainViewModelTests : DatabaseTest
     [Fact]
     public async Task ReceivesShowsFiltersAndStores()
     {
+        await WindowContext.Enter();
         var main = Main();
         main.StartListeningCommand.Execute(null);
         Assert.True(main.IsListening, main.StatusMessage);
@@ -321,6 +332,7 @@ public class MainViewModelTests : DatabaseTest
     [Fact]
     public async Task LoadsTheLastTracesAndRemembersTheRest()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk(Enumerable.Range(0, 1_500).Select(i => Trace(i.ToString())));
         var main = Main(p => p.Find("messages").Tab.Keep = 1_000);
         await main.InitializeAsync();
@@ -341,6 +353,7 @@ public class MainViewModelTests : DatabaseTest
     [Fact]
     public async Task OldTracesAreRemovedWhileItRuns()
     {
+        await WindowContext.Enter();
         Database.SaveMessagesBulk([Trace("old", received: DateTime.UtcNow.AddDays(-10)), Trace("new")]);
         var folder = TestEnvironment.NewPath("");
         var main = Main(p => p.LocalDatabase.Database.Storage = new StorageSettings { KeepDays = 5, ArchiveFolder = folder });
